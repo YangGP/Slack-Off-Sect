@@ -7,6 +7,7 @@ import { BUILDINGS, BUILDING_GROUPS } from '../src/data/buildings.js'
 import { JOBS } from '../src/data/jobs.js'
 import { CULTIVATION, ALL_UPGRADES } from '../src/data/upgrades.js'
 import { TECHNIQUES } from '../src/data/techniques.js'
+import { TREASURES } from '../src/data/treasures.js'
 import { RITUALS, CULTIVATION as FAITH_CULTIVATION } from '../src/data/faith.js'
 import { CRAFTS } from '../src/data/crafts.js'
 import { REALMS, BREAKTHROUGH_AIDS, realmProductionBase } from '../src/data/realms.js'
@@ -87,13 +88,15 @@ const effects = (e) => {
   if (e.craftCostReduction) for (const [id, value] of Object.entries(e.craftCostReduction)) out.push(`${CRAFTS.find(c => c.id === id)?.name || id}每份耗料 −${pct(value)}（保留小数）`)
   if (e.huntSuccessBonus) out.push(`猎杀成功率 +${Math.round(e.huntSuccessBonus * 100)} 个百分点`)
   if (e.huntYieldBonus) out.push(`猎杀收获 +${pct(e.huntYieldBonus)}`)
+  if (e.huntInjuryReduction) out.push(`猎杀受伤率 −${pct(e.huntInjuryReduction)}（各来源合计最多减免80%，不降低死亡率）`)
   if (e.huntCostReduction) out.push(`猎杀信符消耗 −${pct(e.huntCostReduction)}`)
+  if (e.fortuneBonus) out.push(`互市机缘 +${Math.round(e.fortuneBonus * 100)} 个百分点（总概率封顶35%）`)
   if (e.disasterGuard) out.push(`灾损 −${pct(e.disasterGuard)}`)
   if (e.disasterGuardByResource) for (const [id, value] of Object.entries(e.disasterGuardByResource)) out.push(`${res(id)}灾损额外减免 ${pct(value)}（合计上限80%）`)
   if (e.ascendBonus) out.push(`转世／飞升仙缘 +${pct(e.ascendBonus)}`)
   if (e.arrivalBonus) out.push(`弟子前来间隔 −${pct(e.arrivalBonus)}`)
   if (e.breakthroughDiscount) out.push(`破境 −${pct(e.breakthroughDiscount)}`)
-  // 突破失败后身死减免（香火线《愿力护道》）：与 effectsText.js 同步。
+  // 突破失败后身死减免（香火线《凝愿护身》）：与 effectsText.js 同步。
   if (e.tribulationSafety) out.push(`突破失败后身死概率 −${pct(e.tribulationSafety).replace('%', ' 个百分点')}（最低0%）`)
   if (e.offlineHours) out.push(`离线 +${e.offlineHours}h`)
   if (e.karmaRatio) out.push(`仙缘产出乘区固定 +${pct(e.karmaRatio)}`)
@@ -158,25 +161,26 @@ for (const t of TECHNIQUES.filter((x) => x.kind !== 'treasure' && x.page !== 'fa
   emit(`| ${t.name} | \`${t.id}\` | ${cost(t.cost)} | ${effects(t.effects) || t.effectDesc || '—'} | ${needs(t.needs)} |`)
 }
 
-emit('\n## A.6 法宝（由修真解锁的器物）\n')
-emit('炼成后基础效果生效；祭炼 n 级效果 ×(1 + 0.3n)，费用按当前等级以 1.7 倍递增。非灵机材料沿用炼成费用，灵机使用下表祭炼基价，无等级硬上限。\n')
+emit('\n## A.6 法宝（由技艺解锁的专攻器具）\n')
+emit('炼成只花材料；祭炼支付炼成材料、祭炼基础灵机及达标后的附加材料，祭炼 n 级效果 ×(1 + 0.3n)，费用按当前等级以 1.7 倍递增，无等级硬上限。标注「祭炼N级解锁」的效果须祭炼达标才生效。旧档已炼成记录与祭炼等级保留，直接采用新效果，不退款或补扣。\n')
 emit('| 法宝 | id | 炼成花费 | 祭炼基础灵机 | 效果 | 解锁 |')
 emit('| --- | --- | --- | --- | --- | --- |')
-for (const t of TECHNIQUES.filter((x) => x.kind === 'treasure' && x.page !== 'faith')) {
+for (const t of TREASURES.filter((x) => x.page !== 'faith')) {
   const upkeep = t.upkeep ? '；满供消耗 ' + Object.entries(t.upkeep).map(([r, n]) => `${res(r)} ${n}/s`).join('、') + '（随祭炼增长，缺供按比例停效）' : ''
-  emit(`| ${t.name} | \`${t.id}\` | ${cost(t.cost)} | ${t.refine?.insight || 0} | ${effects(t.effects)}${upkeep} | ${needs(t.needs)} |`)
+  const unlocks = (t.refineUnlocks || []).map(r => `祭炼${r.level}级解锁：${r.desc}`).join('；')
+  emit(`| ${t.name} | \`${t.id}\` | ${cost(t.cost)} | ${t.refine?.insight || 0} | ${[effects(t.effects), unlocks].filter(Boolean).join('；')}${upkeep} | ${needs(t.needs)} |`)
 }
 emit('\n进阶祭炼附加材料：达到指定层数后开始支付，按1.7倍逐层递增，基础祭炼费用照常支付。\n')
 emit('| 法宝 | 第几次祭炼起 | 起始附加材料 |')
 emit('| --- | --- | --- |')
-for (const t of TECHNIQUES.filter(t => t.refine?.materials)) emit(`| ${t.name} | ${(t.refine.materialFromLevel || 0) + 1} | ${cost(t.refine.materials)} |`)
+for (const t of TREASURES.filter(t => t.refine?.materials)) emit(`| ${t.name} | ${(t.refine.materialFromLevel || 0) + 1} | ${cost(t.refine.materials)} |`)
 
 emit('\n## A.6b 香火修持（D7）\n')
 emit('香火 → 愿力 → 道心。一次性条目在香火页购买；本世仪轨随本世清空，永久修持跨轮回保留。\n')
 emit('| 条目 | id | 类型 | 花费 | 效果 | 前置 |')
 emit('| --- | --- | --- | --- | --- | --- |')
 for (const u of ALL_UPGRADES.filter((x) => x.page === 'faith')) {
-  emit(`| ${u.name} | \`${u.id}\` | 一次性 | ${cost(u.cost)} | ${[effects(u.effects), u.note].filter(Boolean).join('；') || '—'} | ${needs(u.needs)} |`)
+  emit(`| ${u.name} | \`${u.id}\` | 本世一次性 | ${cost(u.cost)} | ${[effects(u.effects) || u.effectDesc, u.note].filter(Boolean).join('；') || '—'} | ${needs(u.needs)} |`)
 }
 for (const u of RITUALS) {
   emit(`| ${u.name} | \`${u.id}\` | 本世仪轨 | 愿力 ${u.baseCost} × 1.6^l | ${u.desc} | ${REALMS[u.needs.realm]?.name}、《${uname(u.needs.upgrade)}》 |`)

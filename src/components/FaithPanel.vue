@@ -8,12 +8,13 @@ import { computed, ref } from 'vue'
 import { state, actions } from '@/game/store'
 import { fmt, fmtPercent, fmtCost } from '@/game/format'
 import { ZERO, money, moneyAvailable, moneyMax, moneyToNumber } from '@/game/decimal'
-import { RITUALS, CULTIVATION, FAITH_UPGRADE_MAP } from '@/data/faith'
+import { RITUALS, CULTIVATION, FAITH_UPGRADE_MAP, DAO_HEART_TIER_THRESHOLDS } from '@/data/faith'
 import { UPGRADE_MAP } from '@/data/upgrades'
 import { RESOURCE_MAP } from '@/data/resources'
 import { CONFIG } from '@/data/config'
 import {
-  canAfford, canAttest, canCondense, faithNeedsMet, faithNeedsText, faithQuote, faithRatioBonus,
+  canAfford, canAttest, canCondense, daoHeartAttuneFactor, daoHeartGuardFactor, daoHeartTier,
+  faithNeedsMet, faithNeedsText, faithQuote, faithRatioBonus,
   faithStorageRatio, isCostRevealed, isTreasureForged, isUpgradeUnlocked, learned, refineCost,
   totalDaoHeart, treasureLevel, treasureMult, vowGainFactor,
 } from '@/game/engine'
@@ -28,6 +29,13 @@ const daoHeartBalance = computed(() => state.resources.daoHeart ?? ZERO)
 const daoHeartTotal = computed(() => totalDaoHeart(state))
 const condenseReady = computed(() => canCondense(state))
 const attestReady = computed(() => canAttest(state))
+/** 道心阶梯：累计证心定级，每级证心所得 +10%、护持上限 +2 个百分点；跨轮回保留。 */
+const daoTier = computed(() => daoHeartTier(state))
+const daoTierNext = computed(() => DAO_HEART_TIER_THRESHOLDS[daoTier.value] ?? null)
+const daoTierFactor = computed(() => daoHeartAttuneFactor(state))
+/** 道心护持：按道心余额被动降低突破失败后的身死概率，由《道心长明》开启，存量生效、不消耗。 */
+const daoGuard = computed(() => daoHeartGuardFactor(state))
+const illuminationLearned = computed(() => learned(state, 'daoHeartIllumination'))
 /** 香火产出汇总只用于显示：大乘愿典走中央研究效果，仪轨走本世等级，两者不重复结算。 */
 const scriptureBonus = computed(() => (learned(state, 'greatVowScripture') ? 1.2 : 0))
 
@@ -169,7 +177,7 @@ const cultivationRows = computed(() => CULTIVATION.map(meta => {
       </div>
 
       <div v-if="attestReady" class="box faith-card">
-        <div class="box-head"><HoverTip label="证心"><template #tip>愿力按 10000 : 1 证为道心；只扣当前余额，不重置宗门与仪轨。</template></HoverTip></div>
+        <div class="box-head"><HoverTip label="证心"><template #tip>愿力按 10000 : 1 证为道心，再乘道心阶梯加成；只扣当前余额，不重置宗门与仪轨。</template></HoverTip></div>
         <div class="box-body">
 
           <div class="btn-row faith-actions">
@@ -179,6 +187,9 @@ const cultivationRows = computed(() => CULTIVATION.map(meta => {
             <button class="btn" :disabled="!attestReady" @click="fillAttest(1)">全部</button>
             <button class="btn primary" :disabled="!attestReady" @click="doAttest">证心</button>
           </div>
+          <p class="small dim faith-note">
+            <HoverTip label="道心阶梯" description="以累计证心定级（跨轮回保留、不消耗）：每级证心所得 +10%，护持上限 +2 个百分点。" /> 第 {{ daoTier }}/{{ DAO_HEART_TIER_THRESHOLDS.length }} 级，证心所得 ×{{ daoTierFactor.toFixed(1) }}<template v-if="daoTierNext !== null">；下一级需累计道心 {{ fmt(money(daoTierNext)) }}</template><template v-else>；已至最高级</template>。<template v-if="illuminationLearned && daoGuard > 0">道心护持：突破失败后身死概率 −{{ fmtPercent(daoGuard) }}（余额生效，不消耗）。</template><template v-else-if="illuminationLearned">道心护持已开启，余额生效、不消耗。</template><template v-else>研究《道心长明》后，道心余额将护持道体、降低突破失败后的身死概率。</template>
+          </p>
         </div>
       </div>
     </div>

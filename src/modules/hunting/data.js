@@ -34,8 +34,9 @@ export const HUNT = {
  * 猎场。
  * - entryRealm / minDiscipleRealm / recommendRealm 沿用代码境界下标
  *   （凡体 0、引气 1、炼气 2、筑基 3、金丹 4、元婴 5、化神 6、炼虚 7…）
- * - baseYield / advancedYield 为「基准秒产」，同档骨皮同时按此产出
- * - advancedRatio 为进阶档最少占比（山麓无进阶档）
+ * - baseYield 为「基准秒产」，同档骨皮同时按此产出
+ * - advancedYield 为进阶掉落（基准秒产）：有效境界 e ≥ recommendRealm+1 的弟子
+ *   额外按此结算「精品」产出（量级控制在对应主产地 1/10 以下，山麓无进阶档）。
  */
 export const HUNT_FIELDS = [
   {
@@ -52,16 +53,20 @@ export const HUNT_FIELDS = [
     advancedYield: null,
   },
   { id: 'deepwoods', name: '深山', entryRealm: 4, minDiscipleRealm: 3, recommendRealm: 4, baseDuration: 60, successBase: 0.85,
-    baseYield: { beastHide: 0.15, innerCore: 0.002, healingHerb: 0.01 }, injury: 0.03, desc: '内丹与疗养草较多；受伤暂不能再次猎杀，无死亡风险。' },
+    baseYield: { beastHide: 0.15, innerCore: 0.002, healingHerb: 0.01 }, injury: 0.03, advancedYield: { spiritFur: 0.002 },
+    desc: '内丹与疗养草较多；有效境界达到元婴的弟子可采到少量灵绒（取弟子与宗门境界较低者）。受伤暂不能再次猎杀，无死亡风险。' },
   { id: 'forbidden', name: '禁地', entryRealm: 6, minDiscipleRealm: 4, recommendRealm: 6, baseDuration: 60, successBase: 0.8,
-    baseYield: { beastBone: 0.3, innerCore: 0.003, healingHerb: 0.03 }, injury: 0.05, desc: '常规培养补给产地；受伤暂不能再次猎杀，无死亡风险。' },
+    baseYield: { beastBone: 0.3, innerCore: 0.003, healingHerb: 0.03 }, injury: 0.05, advancedYield: { spiritFur: 0.002 },
+    desc: '常规培养补给产地；有效境界达到炼虚的弟子可采到少量灵绒（取弟子与宗门境界较低者）。受伤暂不能再次猎杀，无死亡风险。' },
   { id: 'spiritGarden', name: '灵兽苑', perk: 'hunt4', entryRealm: 6, minDiscipleRealm: 5, recommendRealm: 6, baseDuration: 60, successBase: 0.85,
-    baseYield: { spiritFur: 0.02, beastHide: 0.3, healingHerb: 0.02 }, injury: 0.03, desc: '高级宜居兽材的安全来源，适合长期经营。' },
+    baseYield: { spiritFur: 0.02, beastHide: 0.3, healingHerb: 0.02 }, injury: 0.03, advancedYield: { spiritFur: 0.004 },
+    desc: '高级宜居兽材的安全来源，适合长期经营；有效境界达到炼虚的弟子可采到更多灵绒（取弟子与宗门境界较低者）。' },
   { id: 'mysticValley', name: '玄灵谷', perk: 'hunt5', entryRealm: 8, minDiscipleRealm: 6, recommendRealm: 8, baseDuration: 60, successBase: 0.8,
-    baseYield: { spiritCore: 0.001, innerCore: 0.003, spiritFur: 0.01 }, injury: 0.06, desc: '高级培养内丹的安全来源，无死亡风险。' },
+    baseYield: { spiritCore: 0.001, innerCore: 0.003, spiritFur: 0.01 }, injury: 0.06, advancedYield: { spiritCore: 0.0003 },
+    desc: '高级培养内丹的安全来源，无死亡风险；有效境界达到大乘的弟子可采到更多灵髓内丹（取弟子与宗门境界较低者）。' },
   { id: 'ancientWilds', name: '荒古境', perk: 'hunt6', entryRealm: 9, minDiscipleRealm: 8, recommendRealm: 9, baseDuration: 60, successBase: 0.85,
-    baseYield: { spiritCore: 0.003, spiritFur: 0.04, healingHerb: 0.04 }, injury: 0.08, death: 0.0005,
-    desc: '高危：每名弟子每次猎杀0.05%死亡风险，死亡减免不生效；产物均有安全来源。' },
+    baseYield: { spiritCore: 0.003, spiritFur: 0.04, healingHerb: 0.04 }, injury: 0.08, death: 0.0005, advancedYield: { spiritCore: 0.004 },
+    desc: '高危：每名弟子每次猎杀0.05%死亡风险，死亡减免不生效；产物均有安全来源，有效境界达到渡劫的弟子可采到更多灵髓内丹（取弟子与宗门境界较低者）。' },
 ]
 
 export const HUNT_FIELD_MAP = Object.fromEntries(HUNT_FIELDS.map((f) => [f.id, f]))

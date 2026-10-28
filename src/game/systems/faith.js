@@ -6,6 +6,9 @@ import { UPGRADE_MAP } from '@/data/upgrades'
 import { REALMS, realmProductionBase } from '@/data/realms'
 import {
   CULTIVATION, CULTIVATION_MAP, DAO_HEART_DIVISOR, FAITH_UPGRADE_MAP, RITUAL_MAP, RITUALS,
+  DAO_HEART_TIER_THRESHOLDS, DAO_HEART_TIER_ATTUNE_BONUS,
+  DAO_HEART_GUARD_BASE_CAP, DAO_HEART_GUARD_TIER_CAP, DAO_HEART_GUARD_SQRT_K,
+  DAO_HEART_ILLUMINATION_ID,
   createFaithProgression,
 } from '@/data/faith'
 
@@ -45,11 +48,44 @@ export function totalDaoHeart(state) {
   return faithSlice(state).totalDaoHeart ?? ZERO
 }
 
-/** 凝愿增益 C(n) = min(1, 0.05×(sqrt(1+40n)-1))。 */
+/**
+ * 道心阶梯（2026-10-28，参照猫国超越层的结构）：以累计证心 totalDaoHeart 为阶梯，
+ * 不消耗不重置、跨轮回保留；每级证心所得 +10%、道心护持软上限 +2 个百分点。
+ */
+export function daoHeartTier(state) {
+  const total = totalDaoHeart(state)
+  let tier = 0
+  for (const threshold of DAO_HEART_TIER_THRESHOLDS) {
+    if (total.gte(money(threshold))) tier++
+  }
+  return tier
+}
+
+/** 证心所得乘区：(1 + 0.1×阶梯级)，与凝愿真解分属不同层（愿力增益 / 道心增益）。 */
+export function daoHeartAttuneFactor(state) {
+  return 1 + DAO_HEART_TIER_ATTUNE_BONUS * daoHeartTier(state)
+}
+
+/**
+ * 道心护持（对标猫国太阳革命的「存量→增益」，2026-10-28）：学会《道心长明》后，
+ * 道心**余额**被动降低突破失败后的身死概率（相对值，乘法叠加在护道真意外层），
+ * 存量生效、不消耗。减免 = min(15% + 2%×阶梯级, 5%×sqrt(余额))；未学为 0。
+ * 非生产类，不占用万民归心的生产车道。
+ */
+export function daoHeartGuardFactor(state) {
+  if (!learned(state, DAO_HEART_ILLUMINATION_ID)) return 0
+  const balance = money(state.resources?.daoHeart ?? ZERO)
+  if (!balance.gt(ZERO)) return 0
+  const cap = DAO_HEART_GUARD_BASE_CAP + DAO_HEART_GUARD_TIER_CAP * daoHeartTier(state)
+  const sqrtValue = balance.sqrt().times(DAO_HEART_GUARD_SQRT_K).toNumber()
+  return Math.min(cap, sqrtValue)
+}
+
+/** 凝愿增益 C(n) = min(1, 0.1n)：每级 +10%，满级恰好 +100%（2026-10-28 修订，原平方根公式满级 10 级只到 95.1%、13 级才满）。 */
 export function vowGainFactor(state) {
   const n = cultivationLevel(state, 'vowInsight')
   if (n <= 0) return ZERO
-  const raw = money(1 + 40 * n).sqrt().minus(ONE).times(0.05)
+  const raw = money(n).times('0.1')
   return raw.gt(ONE) ? ONE : raw
 }
 
@@ -77,9 +113,9 @@ export function tribulationVowBonus(state, targetRealm) {
   return per * cultivationLevel(state, 'tribulationVow')
 }
 
-/** 护道真意：失败后身死概率相对降低 8%/级，最多 40%。 */
+/** 护道真意：失败后身死概率相对降低 8%/级，最多 40%；再乘道心护持（余额增益层）。 */
 export function deathReduceFactor(state) {
-  return 1 - Math.min(0.40, 0.08 * cultivationLevel(state, 'deathInsight'))
+  return (1 - Math.min(0.40, 0.08 * cultivationLevel(state, 'deathInsight'))) * (1 - daoHeartGuardFactor(state))
 }
 
 /** 定神守境：存活失败退境概率相对降低 5%/级，最多 25%。 */
@@ -190,7 +226,7 @@ export function condenseVow(state, amount) {
   })
 }
 
-/** 证心：愿力 → 道心，Y/10000，保留已购仪轨与宗门进度。 */
+/** 证心：愿力 → 道心，Y/10000再乘动作开始时阶梯倍率，保留已购仪轨与宗门进度。 */
 export function attestDaoHeart(state, amount) {
   return withResourceAction(state, { type: 'attestDaoHeart', id: null }, () => {
     if (!canAttest(state)) return { ok: false, reason: '需先学会《凝愿法》，且当前境界至少化神' }
@@ -199,13 +235,21 @@ export function attestDaoHeart(state, amount) {
     if (!spend.isFinite() || !spend.gt(0)) return { ok: false, reason: '投入金额无效' }
     const available = moneyMax(ZERO, state.resources.vow ?? ZERO)
     if (spend.gt(available)) return { ok: false, reason: '愿力不足' }
-    const gain = spend.div(DAO_HEART_DIVISOR)
+    const tier = daoHeartTier(state)
+    const factor = daoHeartAttuneFactor(state)
+    const gain = spend.div(DAO_HEART_DIVISOR).times(money(factor))
     payCost(state, { vow: spend })
     addResource(state, 'daoHeart', gain)
     const slice = mutableSlice(state)
     slice.totalDaoHeart = (slice.totalDaoHeart ?? ZERO).plus(gain)
     state.seen.daoHeart = true
-    pushLog(state, `证心：投入愿力 ${spend.toString()}，得道心 ${gain.toString()}`, 'good')
+    pushLog(
+      state,
+      tier > 0
+        ? `证心：投入愿力 ${spend.toString()}，得道心 ${gain.toString()}（道心阶梯第 ${tier} 级，所得 ×${factor.toFixed(1)}）`
+        : `证心：投入愿力 ${spend.toString()}，得道心 ${gain.toString()}`,
+      'good',
+    )
     return { ok: true, spent: spend, gained: gain }
 
   })

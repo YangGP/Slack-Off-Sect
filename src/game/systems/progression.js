@@ -9,7 +9,6 @@ import { resetForRebirth } from '../state'
 import { ONE, ZERO, money, moneyGt, moneyMax, moneyMin } from '../decimal'
 import { RESOURCE_MAP } from '@/data/resources'
 import { FAITH_UPGRADE_MAP } from '@/data/faith'
-import { CONFIG } from '@/data/config'
 import { autoAssignTalentJobs } from './disciples'
 import { deathReduceFactor, regressionReduceFactor, tribulationVowBonus } from './faith'
 import { karmaShopBonuses } from './karmaShop'
@@ -31,7 +30,7 @@ export function research(state, derived, id) {
     const up = UPGRADE_MAP[id]
     if (!up || state.upgrades[id] || !isUpgradeUnlocked(state, up)) return false
     if (FAITH_UPGRADE_MAP[id]) {
-      pushLog(state, '《' + up.name + '》需在香火页以愿力修持。', 'bad')
+      pushLog(state, '《' + up.name + '》需在香火页修持，按该页报价支付。', 'bad')
       return false
     }
     const cost = researchCost(state, up)
@@ -42,7 +41,7 @@ export function research(state, derived, id) {
     payCost(state, cost)
     state.upgrades[id] = true
     autoAssignTalentJobs(state)
-    pushLog(state, `参悟《${up.name}》`, 'good')
+    pushLog(state, `${up.kind === 'treasure' ? '炼成' : '参悟'}《${up.name}》`, 'good')
     recompute(state, derived)
     return true
 
@@ -210,9 +209,7 @@ export function ascensionGain(state, derived) {
   return settleKarma(state, derived, canAscend(state))
 }
 
-/** 转世能拿多少仙缘（同一公式，门槛更低所以到手更少；首转另有结算倍率） */
+/** 转世能拿多少仙缘（同一公式，门槛更低所以到手更少） */
 export function reincarnationGain(state, derived) {
-  const base = settleKarma(state, derived, canReincarnate(state))
-  if (reincarnationsDone(state) !== 0) return base
-  return base.times(money(CONFIG.FIRST_REINCARNATION_KARMA_MULT))
+  return settleKarma(state, derived, canReincarnate(state))
 }

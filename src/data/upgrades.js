@@ -9,14 +9,16 @@
  *   配方与能力知识保留修真，16 个纯应用升级归技艺（ID 不变，存档兼容）。
  *   制度、招募、离线等经营节点收进「宗门经营」组。
  *
- * 与 /技艺·法宝/ 的分工：
+ * 与 /技艺/、/法宝/ 的分工：
  *   修真（本文件）：灵气与材料研究、心法支线及宗门经营，承接知识解锁、系统与研究成果；
  *                   知识节点可附带增益；心法线承接心印与修持
- *   技艺           ：通用及专业产量、工位、节料、仓储与破境优惠；法宝由修真解锁后炼成
+ *   技艺           ：通用及专业产量、工位、节料、仓储与破境优惠（工艺优化）
+ *   法宝           ：专攻器具（1~2 资源/场景的极大加成），由技艺解锁后炼成
  *
- * 两者共用「灵机」货币与已学记录，也都用 `needs` 做门禁；`needs.upgrades` 可跨页引用。
+ * 三者共用「已学记录」，也都用 `needs` 做门禁；`needs.upgrades` 可跨页引用。
  */
 import { TECHNIQUES } from './techniques.js'
+import { TREASURES } from './treasures.js'
 import { WORLD_RESEARCH } from './worldFacilities.js'
 import { FAITH_UPGRADES } from './faith.js'
 import { insertAfter } from './modules.js'
@@ -455,7 +457,7 @@ const CORE_CULTIVATION = [
     name: '镇守纹',
     glyph: '纹',
     cost: { insight: 8000, daoNote: 12 },
-    desc: '将固形结构向外延伸，抵御外部冲击。为炼虚参悟镇岳符与符法精微建立基础。',
+    desc: '将固形结构向外延伸，抵御外部冲击。为参悟符法精微建立基础。',
     effects: { unlockBuildings: [] },
     needs: { upgrades: ['conductionRune', 'preachArt'] },
   },
@@ -505,9 +507,8 @@ const CORE_CULTIVATION = [
     glyph: '符',
     cost: { insight: 28000, talisman: 120, daoTreatise: 2 },
     desc: '将复合符文发展为立体结构，以镇守纹稳定边界，使符文能够承受更强的气机。',
-    effectDesc: '因此画得出镇岳符：一笔落下，山岳为之定。',
-    effects: { unlockBuildings: [] },
-    note: '开启参悟：镇岳符',
+    effectDesc: '因此刻符愈发精到：符箓制作产出 +5%。',
+    effects: { craftBonusByResource: { talisman: 0.05 } },
     needs: { upgrades: ['compositeRune', 'guardRune'] },
   },
 
@@ -959,8 +960,8 @@ export const CULTIVATION = HUNT_UPGRADES.reduce(
   [...CORE_CULTIVATION, ...WORLD_RESEARCH],
 )
 
-/** 两层合起来的完整列表：产出计算、解锁判定、文案都要用它 */
-export const ALL_UPGRADES = [...CULTIVATION, ...TECHNIQUES, ...FAITH_UPGRADES]
+/** 三层合起来的完整列表：产出计算、解锁判定、文案都要用它（修真 → 技艺 → 法宝） */
+export const ALL_UPGRADES = [...CULTIVATION, ...TECHNIQUES, ...TREASURES, ...FAITH_UPGRADES]
 
 /** id -> 条目（跨层引用依赖时用，例如修真节点 needs 里写一条技艺） */
 export const UPGRADE_MAP = Object.fromEntries(ALL_UPGRADES.map((u) => [u.id, u]))

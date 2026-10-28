@@ -138,6 +138,8 @@ export function describeEffects(ef) {
   if (ef.huntSuccessBonus) push('猎杀成功率', `+${Math.round(ef.huntSuccessBonus * 100)} 个百分点`, 'good')
   if (ef.huntYieldBonus) push('猎杀收获', `+${fmtPercent(ef.huntYieldBonus)}`, 'good')
   if (ef.huntCostReduction) push('猎杀信符消耗', `-${fmtPercent(ef.huntCostReduction)}`, 'good')
+  if (ef.huntInjuryReduction) push('猎杀受伤率', `-${fmtPercent(ef.huntInjuryReduction)}（各来源合计最多减免80%，不降低死亡率）`, 'good')
+  if (ef.fortuneBonus) push('互市机缘', `+${Math.round(ef.fortuneBonus * 100)} 个百分点（总概率封顶35%）`, 'good')
   if (ef.disasterGuard) push('灾害损失', `-${fmtPercent(Math.min(ef.disasterGuard, CONFIG.DISASTER_GUARD_CAP))}（各来源合计最多减免${fmtPercent(CONFIG.DISASTER_GUARD_CAP)}）`, 'good')
   if (ef.disasterGuardByResource) {
     for (const [res, value] of Object.entries(ef.disasterGuardByResource)) {
@@ -147,7 +149,7 @@ export function describeEffects(ef) {
   if (ef.ascendBonus) push('转世／飞升仙缘加成', `+${fmtPercent(ef.ascendBonus)}`, 'good')
   if (ef.arrivalBonus) push('自动来人间隔', `-${fmtPercent(ef.arrivalBonus)}（合计最多缩短80%）`, 'good')
   if (ef.breakthroughDiscount) push('破境花费', `-${fmtPercent(ef.breakthroughDiscount)}`, 'good')
-  // 身死减免（香火线《愿力护道》等）：作用于所有身死道消境界，与 progression 的 deathReduce 同源。
+  // 身死减免（香火线《凝愿护身》等）：作用于所有身死道消境界，与 progression 的 deathReduce 同源。
   if (ef.tribulationSafety) push('突破失败后身死概率', `-${fmtPercent(ef.tribulationSafety).replace('%', ' 个百分点')}（最低0%）`, 'good')
   if (ef.offlineHours) push('离线收益上限', `+${ef.offlineHours} 小时`, 'good')
   if (ef.karmaRatio) push('仙缘乘区固定加成', `+${fmtPercent(ef.karmaRatio)} 全局（不随仙缘点数缩放）`, 'good')

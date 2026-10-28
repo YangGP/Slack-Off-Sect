@@ -20,6 +20,7 @@ import SectPanel from './components/SectPanel.vue'
 import DisciplePanel from './components/DisciplePanel.vue'
 import CultivationPanel from './components/CultivationPanel.vue'
 import SkillPanel from './components/SkillPanel.vue'
+import TreasurePanel from './components/TreasurePanel.vue'
 import CraftPanel from './components/CraftPanel.vue'
 import RealmPanel from './components/RealmPanel.vue'
 import FaithPanel from './components/FaithPanel.vue'
@@ -45,6 +46,7 @@ const corePanels = {
   disciples: DisciplePanel,
   cultivation: CultivationPanel,
   skills: SkillPanel,
+  treasures: TreasurePanel,
   craft: CraftPanel,
   faith: FaithPanel,
   karma: KarmaPanel,

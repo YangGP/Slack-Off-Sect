@@ -4,7 +4,7 @@ import { BUILDINGS, BUILDING_MAP } from '@/data/buildings'
 import { buildingMeta } from '@/data/productionStages'
 import { WORLD_LIVING_TARGETS } from '@/data/worldFacilities'
 import { ALL_UPGRADES, UPGRADE_MAP } from '@/data/upgrades'
-import { treasureMult, habitabilityEffects, jobOutputs, karmaMultipliers, calendarAt, isBuildingUnlocked, isJobUnlocked, isUpgradeUnlocked, isCraftUnlocked, buildingBoostAvailable } from './core'
+import { treasureMult, treasureLevel, habitabilityEffects, jobOutputs, karmaMultipliers, calendarAt, isBuildingUnlocked, isJobUnlocked, isUpgradeUnlocked, isCraftUnlocked, buildingBoostAvailable } from './core'
 import { ACHIEVEMENT_REWARD } from '@/data/achievements'
 import { JOBS } from '@/data/jobs'
 import { gameNow, economyDetailsEnabled, seasonRatioOverride } from '../context'
@@ -165,7 +165,7 @@ export function applyEffects(ef, mult, targets, src) {
   if (ef.ascendBonus) acc.ascendBonus += ef.ascendBonus * mult
   if (ef.arrivalBonus) acc.arrivalBonus += ef.arrivalBonus * mult
   if (ef.breakthroughDiscount) acc.breakthroughDiscount += ef.breakthroughDiscount * mult
-  // 突破失败后身死减免（香火线《愿力护道》等）：累加为百分点，progression 结算身死概率时扣减。
+  // 突破失败后身死减免（香火线《凝愿护身》等）：累加为百分点，progression 结算身死概率时扣减。
   if (ef.tribulationSafety) acc.tribulationSafety += ef.tribulationSafety * mult
   if (ef.offlineHours) acc.offlineHours += ef.offlineHours * mult
   if (ef.karmaRatio) acc.karmaRatio += ef.karmaRatio * mult
@@ -219,6 +219,9 @@ export function applyEffects(ef, mult, targets, src) {
   if (ef.huntSuccessBonus) acc.huntSuccessBonus += ef.huntSuccessBonus * mult
   if (ef.huntYieldBonus) acc.huntYieldBonus += ef.huntYieldBonus * mult
   if (ef.huntCostReduction) acc.huntCostReduction += ef.huntCostReduction * mult
+  // 法宝场景联动（2026-10-28）：受伤减免为相对值（结算处封顶 0.8），机缘为百分点（FORTUNE_CAP 封顶）
+  if (ef.huntInjuryReduction) acc.huntInjuryReduction += ef.huntInjuryReduction * mult
+  if (ef.fortuneBonus) acc.fortuneBonus += ef.fortuneBonus * mult
 }
 
 /**
@@ -290,6 +293,8 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     huntSuccessBonus: 0,
     huntYieldBonus: 0,
     huntCostReduction: 0,
+    huntInjuryReduction: 0,
+    fortuneBonus: 0,
   }
   // bonus 是加成倍率的「逐项拆分账」：{ ratio: {res:[条目]}, ratioAll: [条目], reactorRatio: [条目] }
   const bonus = { ratio: {}, ratioAll: [], reactorRatio: [] }
@@ -400,6 +405,15 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     const enabled = !up.upkeep || state.upgradeEnabled?.[up.id] !== false
     const mult = treasureMult(state, up) * (supply[up.id] ?? 1) * Number(enabled)
     applyEffects(up.effects, mult, targets, details ? { kind: 'upgrade', id: up.id, label: up.name, count: 1 } : null)
+    // 法宝祭炼解锁（2026-10-28）：等级达标的 refineUnlocks 效果同样乘 treasureMult 进累计；
+    // 等级是玩家实付的祭炼投入，旧档已达标即自动生效。
+    if (up.kind === 'treasure' && Array.isArray(up.refineUnlocks)) {
+      const level = treasureLevel(state, up.id)
+      for (const unlock of up.refineUnlocks) {
+        if (!unlock || !unlock.effects || (unlock.level || 0) > level) continue
+        applyEffects(unlock.effects, mult, targets, details ? { kind: 'upgrade', id: up.id, label: up.name, count: 1 } : null)
+      }
+    }
     if (up.effects?.prod) {
       const prodMap = cachedMoneyMap(up.effects.prod)
       for (const k in prodMap) {
@@ -774,6 +788,8 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   derived.huntSuccessBonus = acc.huntSuccessBonus
   derived.huntYieldBonus = acc.huntYieldBonus
   derived.huntCostReduction = acc.huntCostReduction
+  derived.huntInjuryReduction = Math.min(0.8, acc.huntInjuryReduction)
+  derived.fortuneBonus = acc.fortuneBonus
   derived.disasterGuard = Math.min(CONFIG.DISASTER_GUARD_CAP, acc.disasterGuard)
   derived.disasterGuardByResource = acc.disasterGuardByResource
   derived.ascendBonus = acc.ascendBonus

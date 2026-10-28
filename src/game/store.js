@@ -6,6 +6,7 @@ import { JOBS } from '@/data/jobs'
 import { BUILDINGS } from '@/data/buildings'
 import { CULTIVATION, ALL_UPGRADES } from '@/data/upgrades'
 import { TECHNIQUES } from '@/data/techniques'
+import { TREASURES } from '@/data/treasures'
 import { ACHIEVEMENTS } from '@/data/achievements'
 import { MODULE_MAP, isModuleEnabled } from '@/data/modules'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '@/data/realms'
@@ -1104,15 +1105,19 @@ export const view = {
   researchedUpgrades: computed(() =>
     ALL_UPGRADES.filter((u) => state.upgrades[u.id]).map((u) => u.id),
   ),
-  /** 修真（解锁层）与技艺·法宝（数值层）各自的可参悟 / 已参悟 */
+  /** 修真（研究层）、技艺（一级应用）与法宝（二级应用）各自的可参悟 / 已参悟 */
   researchableCultivation: computed(() =>
     CULTIVATION.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
   ),
   researchableSkills: computed(() =>
     TECHNIQUES.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
   ),
+  researchableTreasures: computed(() =>
+    TREASURES.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
+  ),
   researchedCultivation: computed(() => CULTIVATION.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
   researchedSkills: computed(() => TECHNIQUES.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
+  researchedTreasures: computed(() => TREASURES.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
   unlockedAchievements: computed(() => ACHIEVEMENTS.filter((a) => state.achievements[a.id])),
   lockedAchievements: computed(() => ACHIEVEMENTS.filter((a) => !state.achievements[a.id])),
   achievementsCount: computed(() => Object.keys(state.achievements).length),

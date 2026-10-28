@@ -91,10 +91,39 @@ export function faithProgression({ ok, close, section }) {
   for (const invalid of [0, -1, 'NaN', 'Infinity']) {
     ok('兑换拒绝非法金额 ' + invalid, !E.condenseVow(s, invalid).ok && !E.attestDaoHeart(s, invalid).ok)
   }
+  section('道心阶梯与道心护持')
+  {
+    const { state } = newGame()
+    state.realm = 6
+    state.upgrades.vowPower = true
+    state.faithProgression.totalDaoHeart = E.money(50)
+    state.resources.daoHeart = E.money(1)
+    ok('未学《道心长明》时护持不生效',
+      E.daoHeartGuardFactor(state) === 0)
+    ok('累计50进第1级：证心×1.1（阶梯不受入口影响）',
+      E.daoHeartTier(state) === 1 && E.daoHeartAttuneFactor(state) === 1.1)
+    state.upgrades.daoHeartIllumination = true
+    ok('学后1道心按平方根取5%', close(E.daoHeartGuardFactor(state), 0.05))
+    state.resources.daoHeart = E.money(16)
+    ok('余额平方根超出上限时按上限17%计', close(E.daoHeartGuardFactor(state), 0.17))
+    state.faithProgression.totalDaoHeart = E.money(3200)
+    state.resources.daoHeart = E.money(100)
+    ok('累计3200进第4级：证心×1.4、护持上限23%',
+      E.daoHeartTier(state) === 4 && close(E.daoHeartAttuneFactor(state), 1.4) && close(E.daoHeartGuardFactor(state), 0.23))
+    state.resources.vow = E.money(10000)
+    ok('证心乘阶梯加成：1万愿力得1.4道心并累计',
+      E.attestDaoHeart(state, 10000).ok && state.resources.daoHeart.eq('101.4') && state.faithProgression.totalDaoHeart.eq('3201.4'))
+    state.faithProgression.totalDaoHeart = E.money(199)
+    state.resources.vow = E.money(10000)
+    const crossed = E.attestDaoHeart(state, 10000)
+    ok('证心跨阶日志沿用本次旧阶梯倍率', crossed.gained.eq('1.1') && state.log[0].text.includes('所得 ×1.1'))
+    state.faithProgression.cultivation.vowInsight = 3
+    ok('凝愿三级为精确30%而无浮点金额误差', E.vowGainFactor(state).eq('0.3'))
+  }
   s.faithProgression.cultivation.vowInsight = 2
   s.resources.faith = E.money('10.8')
   const gain = E.condenseVow(s, 10).gained
-  ok('凝愿真解按Decimal平方根增益', gain.eq(14))
+  ok('凝愿真解按每级10%线性增益', gain.eq(12))
   s.realm = 9
   s.resources.vow = E.money(6000)
   ok('大乘愿典缺研究拒绝购买且不扣费', !E.buyFaithUpgrade(s, 'greatVowScripture') && s.resources.vow.eq(6000))
@@ -123,20 +152,21 @@ export function faithProgression({ ok, close, section }) {
     const { state, derived } = newGame()
     state.realm = 9
     state.upgrades.vowGuard = true
+    state.upgrades.daoHeartIllumination = true
     Object.assign(state.faithProgression.cultivation, { tribulationVow: 5, deathInsight: 5, realmStability: 5 })
-    state.resources.daoHeart = E.money('0.8')
+    state.resources.daoHeart = E.money(16)
     for (const id of Object.keys(state.resources)) if (id !== 'daoHeart') state.resources[id] = E.money(1e9)
     E.recompute(state, derived)
     const aids = Object.fromEntries(BREAKTHROUGH_AIDS[10].map(aid => [aid.id, true]))
     const preview = E.breakthroughPreview(state, derived, aids)
-    ok('满配渡劫预览为60%成功、失败后3%死/72.75%退/24.25%保', close(preview.chance, 0.6) &&
-      close(preview.deathOnFailure, 0.03) && close(preview.regressionOnFailure, 0.7275) && close(preview.holdOnFailure, 0.2425))
+    ok('满配渡劫预览为60%成功、失败后2.55%死/73.0875%退/24.3625%保（含道心护持15%）', close(preview.chance, 0.6) &&
+      close(preview.deathOnFailure, 0.0255) && close(preview.regressionOnFailure, 0.730875) && close(preview.holdOnFailure, 0.243625))
     const fate = outcome === 'death' ? preview.deathOnFailure / 2 : outcome === 'regress'
       ? preview.deathOnFailure : preview.deathOnFailure + preview.regressionOnFailure
     let rolls = 0
     E.breakthrough(state, derived, aids, () => rolls++ === 0 ? 0.99 : fate)
     ok('失败互斥结果及边界：' + outcome, state.realm === ({ death: 0, regress: 8, hold: 9 })[outcome] && rolls === 2)
-    ok('失败分支保留永久道心与修持：' + outcome, state.resources.daoHeart.eq('0.8') && state.faithProgression.cultivation.deathInsight === 5)
+    ok('失败分支保留永久道心与修持：' + outcome, state.resources.daoHeart.eq(16) && state.faithProgression.cultivation.deathInsight === 5)
     if (outcome !== 'death') ok('存活失败仍有调养惩罚：' + outcome, state.buffs.some(buff => buff.id === 'breakthroughInjury'))
   }
 }
@@ -242,20 +272,15 @@ export function reincarnation({ ok, close, section }) {
       REALMS[state.realm].name + ' / 飞升需 ' + REALMS[ASCEND_REALM_INDEX].name,
     )
 
-    // 同一条公式：越晚结算越值钱（首转另有 ×2 结算倍率，公式对照用非首转）
+    // 同一条公式：越晚结算越值钱
     state.stats.lifeInsight = E.money(40000)
-    state.stats.reincarnations = 1
     E.recompute(state, derived)
     const atShen = E.reincarnationGain(state, derived)
-    state.stats.reincarnations = 0
-    E.recompute(state, derived)
-    const atShenFirst = E.reincarnationGain(state, derived)
     state.realm = ASCEND_REALM_INDEX
     E.recompute(state, derived)
     const atDujie = E.ascensionGain(state, derived)
     const gainRatio = E.moneyToNumber(atDujie.div(atShen))
     ok('化神期转世能结算仙缘', E.moneyIsPositive(atShen), String(atShen))
-    ok('首转仙缘结算 ×2（只此一次）', E.moneyEq(atShenFirst, atShen.times(2)), atShen + ' → ' + atShenFirst)
     ok('渡劫期飞升拿得更多（同一公式，门槛更高）', E.moneyGt(atDujie, atShen), atShen + ' → ' + atDujie)
     ok('两者用同一条公式（境界因子 1+境界×0.3）', close(gainRatio, (1 + ASCEND_REALM_INDEX * 0.3) / (1 + REINCARNATE_REALM_INDEX * 0.3), 0.02), gainRatio.toFixed(3))
 

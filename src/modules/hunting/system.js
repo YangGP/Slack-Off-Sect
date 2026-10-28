@@ -200,8 +200,10 @@ function sanitizeOutcome(value) {
  */
 function sanitizeOutcomeAmounts(fieldId, values) {
   const out = {}
+  const field = HUNT_FIELD_MAP[fieldId]
   for (const [res, amount] of Object.entries(values || {})) {
-    if (!Object.hasOwn(HUNT_FIELD_MAP[fieldId].baseYield, res)) continue
+    // 战报白名单：普通与进阶掉落表里的资源都合法。
+    if (!Object.hasOwn(field.baseYield, res) && !Object.hasOwn(field.advancedYield || {}, res)) continue
     const gained = moneyFromSave(amount, null)
     if (gained !== null && !gained.isNegative()) out[res] = gained
   }
@@ -379,12 +381,19 @@ export function huntPreview(state, derived, fieldId, teamIds) {
   const gain = 1 + Math.min(HUNT.YIELD_BONUS_CAP, derived?.huntYieldBonus || 0)
   const expectedZ = rows.reduce((sum, row) => sum + row.A * row.y * (row.p + 0.2 * (1 - row.p)), 0)
   const expectedSuccess = rows.reduce((sum, row) => sum + row.p, 0)
+  // 进阶期望贡献：仅有效境界碾压推荐境界的弟子计入。
+  const advancedThreshold = (field.recommendRealm ?? field.entryRealm) + 1
+  const expectedAdvancedZ = rows.reduce((sum, row) => sum + (row.e >= advancedThreshold ? row.A * row.y * (row.p + 0.2 * (1 - row.p)) : 0), 0)
   const expectedGains = {}
   for (const [res, base] of Object.entries(field.baseYield || {})) {
     // base 是金额，duration / support / expectedZ / gain 是 Number：乘法在 Decimal 域完成。
     expectedGains[res] = money(base).times(field.baseDuration).times(support).times(expectedZ).times(gain)
   }
-  return { field, rows, duration, expectedSuccess, expectedGains, prepEnough: atLeast(warrantBalance(state), warrantCost(derived)) }
+  for (const [res, base] of Object.entries(field.advancedYield || {})) {
+    const advanced = money(base).times(field.baseDuration).times(support).times(expectedAdvancedZ).times(gain)
+    expectedGains[res] = money(expectedGains[res] ?? 0).plus(advanced)
+  }
+  return { field, rows, duration, expectedSuccess, expectedGains, advancedHunters: rows.filter(row => row.e >= advancedThreshold).length, prepEnough: atLeast(warrantBalance(state), warrantCost(derived)) }
 }
 
 /** 旧档/工具兼容：即时猎杀不再有时长，保留单次基准时长。 */
@@ -520,7 +529,13 @@ export function settleMission(state, derived, mission, { autoRepeat = true } = {
     const rows = []
     let successCount = 0
     let effectiveContribution = 0
+    let advancedContribution = 0
     const riskField = HUNT_FIELD_MAP[mission.fieldId]
+    // 进阶掉落（2026-10-28）：有效境界碾压推荐境界（e ≥ recommendRealm+1）的弟子额外按 advancedYield 结算。
+    const advancedYield = riskField.advancedYield ? moneyYieldMap(riskField.advancedYield) : null
+    const advancedThreshold = (riskField.recommendRealm ?? riskField.entryRealm) + 1
+    // 法宝祭炼解锁的受伤减免（相对值，economy 侧合计封顶 0.8）：只降受伤率，不触碰死亡率。
+    const injuryReduction = Math.min(0.8, derived?.huntInjuryReduction || 0)
     const supplies = mission.formulaVersion === HUNT_SCHEMA_VERSION && hunting.settings.useSupply && money(state.resources.huntSupply || ZERO).gte(mission.snapshots.length)
     if (supplies) setResourceValue(state, 'huntSupply', money(state.resources.huntSupply).minus(mission.snapshots.length), { source: 'hunting:supply' })
     for (const snap of mission.snapshots) {
@@ -530,33 +545,38 @@ export function settleMission(state, derived, mission, { autoRepeat = true } = {
       const Z = success ? 1 : 0.2
       rows.push({ id: snap.id, name: snap.name, success })
       effectiveContribution += snap.A * (snap.y ?? 1) * Z
+      if (advancedYield && snap.e >= advancedThreshold) advancedContribution += snap.A * (snap.y ?? 1) * Z
       const member = state.disciples.members.find(m => m.id === snap.id)
       if (member && mission.formulaVersion === HUNT_SCHEMA_VERSION) {
         if (riskField.death && huntRandom(hunting) < riskField.death) {
           rememberDisciple(state, member, '殒命·猎场')
           state.disciples.members = state.disciples.members.filter(m => m.id !== member.id)
           pushLog(state, `${member.name}在${riskField.name}猎杀中殒命。`, 'bad')
-        } else if (riskField.injury && huntRandom(hunting) < riskField.injury * (supplies ? 0.5 : 1)) member.injury = huntInjurySeconds(state)
+        } else if (riskField.injury && huntRandom(hunting) < riskField.injury * (1 - injuryReduction) * (supplies ? 0.5 : 1)) member.injury = huntInjurySeconds(state)
       }
     }
     const gains = {}
     const remainders = {}
-    for (const [res, base] of Object.entries(mission.baseYield || {})) {
-      // base 与余量是金额，baseDuration / support / contribution / yieldBonus 是 Number。
-      const y = money(base)
-        .times(mission.baseDuration)
-        .times(mission.support)
-        .times(effectiveContribution)
-        .times(mission.yieldBonus)
-      const total = money(hunting.yieldRemainders[res] ?? ZERO).plus(y)
-      delete hunting.yieldRemainders[res]
-      remainders[res] = ZERO
-      if (total.gt(0)) {
-        gains[res] = addResource(state, res, total, derived?.max?.[res] ?? MONEY_INFINITY)
-      } else {
-        gains[res] = ZERO
+    /** 单个掉落表（普通/进阶共用）：按贡献入余量再入库，与既有口径一致。 */
+    const settleYieldMap = (yieldMap, contribution) => {
+      if (!yieldMap) return
+      for (const [res, base] of Object.entries(yieldMap)) {
+        const y = money(base)
+          .times(mission.baseDuration)
+          .times(mission.support)
+          .times(contribution)
+          .times(mission.yieldBonus)
+        const total = money(hunting.yieldRemainders[res] ?? ZERO).plus(y)
+        delete hunting.yieldRemainders[res]
+        remainders[res] = ZERO
+        gains[res] = total.gt(0)
+          ? money((gains[res] ?? ZERO).plus(addResource(state, res, total, derived?.max?.[res] ?? MONEY_INFINITY)))
+          : money((gains[res] ?? ZERO))
       }
     }
+    settleYieldMap(mission.baseYield, effectiveContribution)
+    // 进阶掉落：与普通掉落走同一结算路径（余量、聚合入 gains），仅进阶弟子计贡献。
+    if (advancedYield && advancedContribution > 0) settleYieldMap(advancedYield, advancedContribution)
 
     hunting.statistics.completedMissions += 1
     recountDisciples(state.disciples)
@@ -616,12 +636,22 @@ export function huntBatchGainEstimate(field, rows, derived, trips = 1) {
   // base 是金额；scale 与 factor（期望/上限贡献）是 Number，逐项在 Decimal 域相乘。
   const scaleBy = factor => Object.fromEntries(Object.entries(field.baseYield || {})
     .map(([res, base]) => [res, money(base).times(scale).times(factor)]))
+  // 进阶掉落（2026-10-28）：仅有效境界碾压推荐境界的弟子计贡献，与在线结算同口径。
+  const advancedThreshold = (field.recommendRealm ?? field.entryRealm) + 1
+  const expectedAdvancedZ = rows.reduce((sum, row) => sum + (row.e >= advancedThreshold ? row.A * row.y * (row.p + 0.2 * (1 - row.p)) : 0), 0)
+  const maximumAdvancedZ = rows.reduce((sum, row) => sum + (row.e >= advancedThreshold ? row.A * row.y : 0), 0)
+  const advancedScaleBy = factor => Object.fromEntries(Object.entries(field.advancedYield || {})
+    .map(([res, base]) => [res, money(base).times(scale).times(factor)]))
+  const mergeInto = (target, extra) => {
+    for (const [res, amount] of Object.entries(extra)) target[res] = money(target[res] ?? ZERO).plus(amount)
+    return target
+  }
   return {
     trips,
     support,
     yieldBonus,
-    expected: scaleBy(expectedZ),
-    maximum: scaleBy(maximumZ),
+    expected: mergeInto(scaleBy(expectedZ), advancedScaleBy(expectedAdvancedZ)),
+    maximum: mergeInto(scaleBy(maximumZ), advancedScaleBy(maximumAdvancedZ)),
     expectedSuccess: Math.min(rows.length, rows.reduce((sum, row) => sum + row.p, 0)) * trips,
   }
 }
@@ -657,6 +687,7 @@ export function advanceOfflineHunt(state, derived, dt, ctx = {}) {
 
     const rows = evaluateTeam(state, derived, fieldId, ids)
     const suppliedTrips = settings.useSupply ? Math.min(trips, Math.floor(money(state.resources.huntSupply || ZERO).div(rows.length).toNumber())) : 0
+    const injuryReduction = Math.max(0, Math.min(0.8, derived?.huntInjuryReduction || 0))
     const eventAt = p => p > 0 ? Math.floor(Math.log(1 - huntRandom(hunting)) / Math.log(1 - p)) + 1 : Infinity
     const totals = {}
     let actualTrips = 0, hunters = 0, expectedSuccess = 0, suppliesUsed = 0
@@ -664,7 +695,7 @@ export function advanceOfflineHunt(state, derived, dt, ctx = {}) {
       const member = state.disciples.members.find(m => m.id === row.id)
       // 每段每人最多处理首个伤亡事件；受伤后本段不再自动派出，避免离线凭空免伤。
       const deathAt = eventAt(field.death || 0)
-      const injuredAt = eventAt((field.injury || 0) * (1 - 0.5 * suppliedTrips / trips))
+      const injuredAt = eventAt((field.injury || 0) * (1 - injuryReduction) * (1 - 0.5 * suppliedTrips / trips))
       const personalTrips = Math.min(trips, deathAt, injuredAt)
       actualTrips = Math.max(actualTrips, personalTrips)
       hunters += personalTrips

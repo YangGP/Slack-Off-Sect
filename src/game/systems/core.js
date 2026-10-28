@@ -119,7 +119,7 @@ export function createDerived() {
     consumeReduction: 0,
     arrivalBonus: 0,
     breakthroughDiscount: 0,
-    /** 突破失败后身死概率减免（百分点），由香火线《愿力护道》等累加 */
+    /** 突破失败后身死概率减免（百分点），由香火线《凝愿护身》等累加 */
     tribulationSafety: 0,
     offlineHours: CONFIG.OFFLINE_CAP_HOURS,
     autoCraftUnlocked: false,
@@ -142,6 +142,8 @@ export function createDerived() {
     huntSuccessBonus: 0,
     huntYieldBonus: 0,
     huntCostReduction: 0,
+    huntInjuryReduction: 0,
+    fortuneBonus: 0,
   }
 }
 
@@ -514,10 +516,9 @@ export function treasureMult(state, entry) {
 /**
  * 法宝祭炼的花费：**材料价 × 1.7^k + 灵机 × 1.7^k**。
  *
- * 技艺层的炼成花费里只有「打了三折的灵机」（手艺主要靠材料练，§12.12），
- * 而**祭炼仍然按原来的灵机量收**（`refine.insight`）—— 它本来就是「打坐参悟、把法宝温养出灵性」，
- * 也是后期灵机的主要去处。炼成价里那点灵机**不重复计入**祭炼，所以祭炼的灵机部分 =
- * `refine.insight × 1.7^k`，与 §12.6 那张累计表一致。
+ * 法宝炼成只花材料；祭炼沿用炼成材料价并增加 `refine.insight`，
+ * 另在指定等级追加 refine.materials。各项费用按对应起始等级递增，
+ * 仙缘修持《祭器心得》只折减其中的灵机部分。
  */
 export function refineCost(state, id) {
   const meta = UPGRADE_MAP[id]

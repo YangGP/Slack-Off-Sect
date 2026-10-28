@@ -15,6 +15,7 @@ const CORE_TABS = [
   { id: 'disciples', name: '弟子' },
   { id: 'cultivation', name: '修真' },
   { id: 'skills', name: '技艺' },
+  { id: 'treasures', name: '藏宝阁' },
   { id: 'craft', name: '炼制' },
   { id: 'faith', name: '香火' },
   { id: 'karma', name: '仙途商店' },
@@ -28,6 +29,7 @@ const badges = computed(() => ({
   disciples: idleDisciples(state),
   cultivation: view.researchableCultivation.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,
   skills: view.researchableSkills.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,
+  treasures: view.researchableTreasures.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,
   achievements: `${Object.keys(state.achievements).length}/${ACHIEVEMENTS.length}`,
 }))
 /** 核心标签 + 已启用模块标签（按各自锚点插回，关闭则不显示） */

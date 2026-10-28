@@ -311,9 +311,6 @@ function reincarnate() {
         <span v-if="canReincarnate" class="v good">{{ reincarnateGainText }} 点</span>
         <span v-else class="v dim">待修到 {{ REALMS[REINCARNATE_REALM_INDEX].name }} 结算</span>
       </div>
-      <div v-if="canReincarnate && (state.stats.reincarnations || 0) === 0" class="small dim">
-        首次转世结算 ×{{ CONFIG.FIRST_REINCARNATION_KARMA_MULT }}；之后恢复常规公式。
-      </div>
       <div style="padding: 8px 0">
         <template v-if="canReincarnate">
           <div class="tip-row">

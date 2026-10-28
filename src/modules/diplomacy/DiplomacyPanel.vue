@@ -1,22 +1,22 @@
 <script setup>
 /**
- * 宗门外交页：三家邻宗，固定汇率互市，机缘骰给额外掉落。
+ * 宗门外交页：五家邻宗，关系等级强化互市，机缘骰给额外掉落。
  * 信符与猎杀共用同一池子：每回互市消耗 50 枚，备猎与互市抢同一份凭信。
  * 本组件属于「宗门外交」可选模块，由 src/modules/diplomacy/ui.js 导出。
  */
 import { computed } from 'vue'
 import { state, derived, actions } from '@/game/store'
-import { DIPLOMACY, DIPLOMACY_SECTS } from './data.js'
+import { DIPLOMACY, DIPLOMACY_SECTS, RELATION_TIERS } from './data.js'
 import { resourceName } from '@/data/resources'
 import { REALMS } from '@/data/realms'
-import { isDiplomacyUnlocked, tradePreview } from '@/game/engine'
+import { fortuneChance, isDiplomacyUnlocked, tradePreview } from '@/game/engine'
 import { ZERO } from '@/game/decimal'
 import { fmtAmount, fmtPercent } from '@/game/format'
 import HoverTip from '@/components/HoverTip.vue'
 import StableSelect from '@/components/StableSelect.vue'
 
 const unlocked = computed(() => isDiplomacyUnlocked(state))
-const fortunePct = computed(() => fmtPercent(tradePreview(state, derived, DIPLOMACY_SECTS[0].id)?.fortuneChance || 0))
+const fortunePct = computed(() => fmtPercent(fortuneChance(state, derived)))
 const warrant = computed(() => state.resources.warrant ?? ZERO)
 const warrantMax = computed(() => derived.max.warrant ?? ZERO)
 const visibleSects = computed(() => DIPLOMACY_SECTS.filter(sect => previewOf(sect.id)?.unlocked))
@@ -30,6 +30,15 @@ const batchOptions = [1, 10, 100].map(value => ({ value, label: `每回${value}�
 
 function previewOf(sectId) {
   return tradePreview(state, derived, sectId)
+}
+
+/** 关系等级文案：等级名 + 当前点数；非顶级另加「距下一级」。 */
+function relationText(sectId) {
+  const relation = previewOf(sectId)?.relation
+  if (!relation) return ''
+  const next = RELATION_TIERS[relation.tier.id + 1]
+  const base = `${relation.tier.name} ${relation.points}`
+  return next ? `${base}（下一级 ${next.name} 需 ${next.min}）` : `${base}（已满）`
 }
 
 function costText(cost) {
@@ -54,7 +63,7 @@ function trade(sectId) {
     <div class="box-head">
       <HoverTip label="宗门外交"><template #tip>
           <p>与邻宗互市：付出富余资源与信符，换回紧缺物资。每回互市消耗 {{ DIPLOMACY.WARRANT_COST }} 枚信符——与猎杀出征共用同一池子。</p>
-          <p>每次交易另有{{ fortunePct }}概率触发机缘，额外获得一份掉落；山门越多，机缘越易（每座 +1%，封顶 35%）。</p>
+          <p>当前通用机缘概率{{ fortunePct }}，包含山门与法宝加成；各宗交情另加概率，合计封顶35%，以各宗行内显示为准。每次成功互市交情+1，触发机缘再+1，即使掉落满仓也计入交情。</p>
           <p>机缘掉落按当前产能定价：按产能折算的奖励不超过该资源仓储的 {{ Math.round(DIPLOMACY.FORTUNE_STORAGE_SHARE * 100) }}%，但保底数量不受此限；实际入库仍受仓容限制。</p>
         </template></HoverTip>
       <span class="hint">信符 {{ fmtAmount(warrant) }} / {{ fmtAmount(warrantMax) }} · 每回互市 {{ DIPLOMACY.WARRANT_COST }} 枚</span>
@@ -65,7 +74,7 @@ function trade(sectId) {
       </div>
       <template v-else>
         <div v-if="state.upgrades.tradeRoutes" class="small diplomacy-auto">
-          <label><input type="checkbox" :checked="state.diplomacy.settings.auto" @change="actions.diplomacyAuto('auto', $event.target.checked)" /> <HoverTip label="自动互市（每60秒）" description="自动交易遵守炼制页逐项材料保留与信符保留，缺料跳过；长离线合并支付，机缘按期望估算，不积压欠账。" /></label>
+          <label><input type="checkbox" :checked="state.diplomacy.settings.auto" @change="actions.diplomacyAuto('auto', $event.target.checked)" /> <HoverTip label="自动互市（每60秒）" description="自动交易遵守炼制页逐项材料保留与信符保留，缺料跳过；长离线按关系档位合并支付，机缘收益按期望估算，机缘次数的小数余量跨段保留，不积压交易欠账。" /></label>
           <StableSelect label="自动互市宗门" :model-value="selectedSect" :options="sectOptions" @update:model-value="actions.diplomacyAuto('sectId', $event)" />
           <StableSelect label="自动互市批量" :model-value="state.diplomacy.settings.batch" :options="batchOptions" @update:model-value="actions.diplomacyAuto('batch', $event)" />
           <label>信符保留 <input class="qty" type="number" min="0" max="100000" :value="state.diplomacy.settings.warrantReserve" @change="actions.diplomacyAuto('warrantReserve', $event.target.value)" /></label>
@@ -73,6 +82,7 @@ function trade(sectId) {
         <div v-for="sect in visibleSects" :key="sect.id" class="diplomacy-sect">
           <div class="diplomacy-head">
             <HoverTip :label="sect.name" :description="sect.desc" />
+            <span class="small dim">交情：{{ relationText(sect.id) }}</span>
           </div>
           <table class="grid">
             <tbody>
@@ -80,13 +90,13 @@ function trade(sectId) {
                 <td class="dim nowrap">付出</td>
                 <td class="num">{{ costText(sect.pays) }} + 信符 ×{{ DIPLOMACY.WARRANT_COST }}</td>
                 <td class="dim nowrap">换得</td>
-                <td class="num">{{ costText(sect.gains) }}</td>
+                <td class="num">{{ costText(previewOf(sect.id)?.gains || sect.gains) }}</td>
               </tr>
               <tr>
                 <td class="dim nowrap">机缘</td>
                 <td class="num" colspan="3">
                   {{ fortuneText(previewOf(sect.id)?.fortuneOptions) }}
-                  <span class="dim">（每次 {{ fortunePct }}）</span>
+                  <span class="dim">（每次 {{ fmtPercent(previewOf(sect.id)?.fortuneChance || 0) }}）</span>
                 </td>
               </tr>
             </tbody>

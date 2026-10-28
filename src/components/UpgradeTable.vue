@@ -20,25 +20,29 @@ import HoverTip from './HoverTip.vue'
 import CostRows from './CostRows.vue'
 
 const props = defineProps({
-  /** 本页负责的那一层：CULTIVATION（修真）或 TECHNIQUES（技艺 + 法宝） */
+  /** 本页负责的那一层：CULTIVATION（修真）、TECHNIQUES（技艺）或 TREASURES（法宝） */
   list: { type: Array, required: true },
   title: { type: String, required: true },
   hint: { type: String, default: '' },
-  /** 'cultivation' | 'technique'：决定读哪一组 view 里的可参悟 / 已参悟 */
+  /** 'cultivation' | 'technique' | 'treasure'：决定读哪一组 view 里的可参悟 / 已参悟 */
   kind: { type: String, default: 'cultivation' },
-  /** 可选的筛选行（技艺页用来分「全部 / 技艺 / 法宝」） */
+  /** 可选的筛选行，未提供时不展示。 */
   filters: { type: Array, default: () => [] },
   filter: { type: String, default: 'all' },
   filterKey: { type: String, default: '' },
   note: { type: String, default: '' },
 })
 
-const availableIds = computed(() =>
-  props.kind === 'technique' ? view.researchableSkills.value : view.researchableCultivation.value,
-)
-const researchedIds = computed(() =>
-  props.kind === 'technique' ? view.researchedSkills.value : view.researchedCultivation.value,
-)
+const availableIds = computed(() => {
+  if (props.kind === 'technique') return view.researchableSkills.value
+  if (props.kind === 'treasure') return view.researchableTreasures.value
+  return view.researchableCultivation.value
+})
+const researchedIds = computed(() => {
+  if (props.kind === 'technique') return view.researchedSkills.value
+  if (props.kind === 'treasure') return view.researchedTreasures.value
+  return view.researchedCultivation.value
+})
 
 // 仓容只影响列表分组；已有库存能支付时仍允许参悟。仓容与存量都是金额，比较留在 Decimal 域。
 const capacityReady = (u) => {
@@ -113,11 +117,20 @@ const forged = computed(() =>
         mult,
         cost,
         affordable: !!cost && canAfford(state, cost),
-        effects: describeEffects(scaleEffectsBy(u.effects, mult * supply)),
-        nextEffects: describeEffects(scaleEffectsBy(u.effects, mult + CONFIG.TREASURE_REFINE_STEP)),
+        effects: [u.effects, ...(u.refineUnlocks || []).filter(row => row.level <= treasureLevel(state, u.id)).map(row => row.effects)]
+          .flatMap(effects => describeEffects(scaleEffectsBy(effects, mult * supply))),
+        nextEffects: [u.effects, ...(u.refineUnlocks || []).filter(row => row.level <= treasureLevel(state, u.id) + 1).map(row => row.effects)]
+          .flatMap(effects => describeEffects(scaleEffectsBy(effects, mult + CONFIG.TREASURE_REFINE_STEP))),
         nextMult: mult + CONFIG.TREASURE_REFINE_STEP,
         supply,
         upkeep: Object.entries(u.upkeep || {}).map(([res, amount]) => ({ resource: res, value: `${fmt(amount * mult)}/秒` })),
+        // 祭炼解锁（refineUnlocks）：达标与否与效果摘要（展示基值；实际效果随祭炼整体放大）
+        unlockRows: (u.refineUnlocks || []).map((unlock) => ({
+          level: unlock.level || 0,
+          reached: treasureLevel(state, u.id) >= (unlock.level || 0),
+          desc: unlock.desc || '',
+          effects: describeEffects(unlock.effects || {}),
+        })),
       }
     }),
 )
@@ -136,7 +149,7 @@ function kindName(meta) {
 </script>
 
 <template>
-  <div class="box">
+  <div class="box" :data-upgrade-kind="kind">
     <div class="box-head">
       <HoverTip :label="title"><template #tip><p>{{ hint }}</p><p v-if="note">{{ note }}</p></template></HoverTip><span class="hint">已参悟 {{ researched.length + forged.length }}</span>
     </div>
@@ -210,6 +223,13 @@ function kindName(meta) {
                     <span class="k">{{ row.label }}</span>
                     <span class="v" :class="row.tone">{{ row.value }}</span>
                   </div>
+                  <template v-if="item.unlockRows.length">
+                    <div class="tip-section">祭炼解锁（下列为基值，实际效果见上方）</div>
+                    <div v-for="row in item.unlockRows" :key="row.level" class="tip-row">
+                      <span class="k">Lv.{{ row.level }}{{ row.reached ? ' 已解锁' : ' 待解锁' }}</span>
+                      <span class="v" :class="row.reached ? 'good' : ''">{{ row.desc || row.effects.map(r => r.text).join('；') }}</span>
+                    </div>
+                  </template>
                   <template v-if="item.upkeep.length">
                     <div class="tip-section">维护</div>
                     <div v-for="row in item.upkeep" :key="row.resource" class="tip-row">
@@ -239,7 +259,7 @@ function kindName(meta) {
         <thead>
           <tr>
             <th>名称</th>
-            <th>{{ kind === 'technique' ? '效果' : '花费' }}</th>
+            <th>{{ kind !== 'cultivation' ? '效果' : '花费' }}</th>
             <th class="right">操作</th>
           </tr>
         </thead>
@@ -253,7 +273,7 @@ function kindName(meta) {
             <td class="cost nowrap">
               <HoverTip :width="380" anchor="tr">
                 <span class="cost-line">
-                  <span v-if="kind === 'technique'">{{ effectLine(item.meta, describeEffects) || '—' }}</span>
+                  <span v-if="kind !== 'cultivation'">{{ effectLine(item.meta, describeEffects) || '—' }}</span>
                   <template v-else>
                   <span
                     v-for="(amount, res) in item.meta.cost"

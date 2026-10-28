@@ -13,7 +13,7 @@ function enter() {
   if (window.confirm(SECT_STORY.challenge + '\n\n进入全员飞升后，按本世人数峰值锁定目标，关闭逐出与常规招募，只补普通凡体新人；不能取消，可手动重置但不结新道果。进入挑战？')) actions.samsara('beginChallenge')
 }
 function resolve(reset) {
-  if (window.confirm(reset ? '重置本世，仅结仙缘，不新增道果；培养和本世准备清空。继续？' : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仅结部分道果。开始？`)) actions.samsara('resolveChallenge', reset)
+  if (window.confirm(reset ? '重置本世，仅结仙缘，不新增道果；培养和本世准备清空。发起集体渡劫即使失败也结 25% 道果与全额仙缘，通常优于重置。继续？' : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仍结 25% 道果与全额仙缘；已投入的护道材料不退还。开始？`)) actions.samsara('resolveChallenge', reset)
 }
 </script>
 <template>
@@ -25,7 +25,7 @@ function resolve(reset) {
       <template v-else>
         <div class="challenge-stats"><span>目标 <b>{{ state.challenge.target }}</b> 人</span><span>在宗 <b>{{ state.disciples.members.length }}</b> 人</span><span><HoverTip label="个人准备" description="渡劫弟子逐名准备：每人清灵髓30、灵宝2、九转丹5，可在弟子页操作。" /> <b>{{ ready }}</b> 人</span></div>
         <p v-if="quote.blockedHousing" class="bad">尚缺成员；住房不足时请先补建，系统自动补普通凡体弟子。</p>
-        <p><HoverTip label="公共护道" description="每级材料在投入时消耗，失败及重置不退还。" /> {{ state.challenge.protection }}/10；集体成功率 {{ fmtPercent(quote.chance) }}。</p>
+        <p><HoverTip label="公共护道" description="每级材料在投入时消耗，失败及重置不退还；发起集体渡劫前至少要投入 1 级。" /> {{ state.challenge.protection }}/10；集体成功率 {{ fmtPercent(quote.chance) }}。</p>
         <div class="btn-row challenge-protection"><button class="btn" :disabled="state.challenge.protection >= 10" @click="actions.samsara('prepareChallenge')">投入下一级护道</button><span class="small dim">{{ cost }}</span></div>
         <div class="btn-row"><button class="btn primary" :disabled="!quote.ready || state.challenge.protection < 1" @click="resolve(false)">发起集体渡劫</button>
         <button class="btn danger" @click="resolve(true)">手动重置本世</button></div>

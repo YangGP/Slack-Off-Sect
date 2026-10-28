@@ -1,6 +1,7 @@
-import { normalizeState } from '../../src/game/state.js'
+import { normalizeState, resetForReincarnation } from '../../src/game/state.js'
 import * as E from '../engine-fixture.mjs'
-import { DIPLOMACY } from '../../src/modules/diplomacy/data.js'
+import { DIPLOMACY, DIPLOMACY_SECTS } from '../../src/modules/diplomacy/data.js'
+import { advanceDiplomacy } from '../../src/modules/diplomacy/system.js'
 import { newGame } from './fixtures.mjs'
 
 /** 直接给出外交解锁条件：研究 + 境界（不依赖离线模拟跑到金丹）。 */
@@ -11,6 +12,49 @@ function diplomacyReady() {
   state.settings.modules.diplomacy = true
   E.recompute(state, derived)
   return { state, derived }
+}
+
+export function diplomacyRelationsRegression({ ok, close }) {
+  const prepare = (points) => {
+    const run = diplomacyReady(), { state: s, derived: d } = run
+    s.upgrades.tradeRoutes = true
+    Object.assign(s.diplomacy.settings, { auto: true, sectId: 'herbValley', batch: 1, warrantReserve: 0 })
+    s.diplomacy.relations.herbValley = points
+    Object.assign(s.resources, { stone: E.money(0), herb: E.money(30000), warrant: E.money(5000) })
+    for (const res of ['stone', 'insight', 'immortalHerb']) d.max[res] = E.money(1e6)
+    return run
+  }
+  const partial = prepare(300)
+  partial.derived.max.stone = E.money(26)
+  const quote = E.tradePreview(partial.state, partial.derived, 'herbValley')
+  ok('深交报价包含8%所得并按实际27提示溢出', quote.gains.stone.eq(27) && quote.overflow)
+  partial.derived.max.stone = E.money(104)
+  advanceDiplomacy(partial.state, partial.derived, 300, { approximate: true })
+  ok('离线满仓只付4次而非按基础报价付5次', partial.state.diplomacy.statistics.trades === 4 &&
+    partial.state.resources.warrant.eq(4800) && partial.state.resources.herb.eq(28800) && partial.state.resources.stone.eq(104))
+
+  const bulk = prepare(299), split = prepare(299)
+  advanceDiplomacy(bulk.state, bulk.derived, 1200, { approximate: true })
+  for (let i = 0; i < 20; i++) advanceDiplomacy(split.state, split.derived, 60, { approximate: true })
+  ok('跨深交门槛后重新报价，批次分段不丢机缘积分', bulk.state.resources.stone.eq(539) &&
+    bulk.state.resources.stone.eq(split.state.resources.stone) &&
+    bulk.state.diplomacy.relations.herbValley === split.state.diplomacy.relations.herbValley &&
+    bulk.state.diplomacy.statistics.fortunes === split.state.diplomacy.statistics.fortunes &&
+    close(bulk.state.resources.immortalHerb, split.state.resources.immortalHerb))
+  const loaded = normalizeState(JSON.parse(JSON.stringify(bulk.state)))
+  ok('离线机缘次数余量读档保留', loaded.diplomacy.fortuneRemainders.herbValley === bulk.state.diplomacy.fortuneRemainders.herbValley)
+  ok('五宗各有一个深交专属机缘', DIPLOMACY_SECTS.every(sect => sect.fortune.filter(row => row.deepBondOnly).length === 1))
+  const full = prepare(0)
+  full.state.diplomacy.randomSeed = 1972
+  full.derived.max.insight = E.ZERO
+  full.derived.max.immortalHerb = E.ZERO
+  full.state.resources.insight = E.ZERO
+  const triggered = E.tradeWithSect(full.state, full.derived, 'herbValley')
+  ok('机缘触发但奖励满仓仍计交情与次数', triggered.fortuneTriggered && !triggered.fortune &&
+    full.state.diplomacy.relations.herbValley === 2 && full.state.diplomacy.statistics.fortunes === 1)
+  resetForReincarnation(bulk.state)
+  ok('轮回清空关系与离线次数余量', Object.keys(bulk.state.diplomacy.relations).length === 0 &&
+    Object.keys(bulk.state.diplomacy.fortuneRemainders).length === 0)
 }
 
 export function diplomacyTrade({ ok, section }) {

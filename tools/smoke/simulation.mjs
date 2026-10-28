@@ -5,6 +5,7 @@ import { BUILDINGS, BUILDING_MAP } from '../../src/data/buildings.js'
 import { CULTIVATION, ALL_UPGRADES, UPGRADE_MAP } from '../../src/data/upgrades.js'
 import { FAITH_UPGRADES } from '../../src/data/faith.js'
 import { TECHNIQUES } from '../../src/data/techniques.js'
+import { TREASURES } from '../../src/data/treasures.js'
 import { ACHIEVEMENT_REWARD } from '../../src/data/achievements.js'
 import { SEASONS, CALENDAR } from '../../src/data/calendar.js'
 import { newGame, newGameRunning } from './fixtures.mjs'
@@ -229,8 +230,8 @@ export function playerBot({ ok, section }) {
       derived.availableUpgrades.join(','),
     )
     ok(
-      '参悟表覆盖两层（修真 + 技艺·法宝）',
-      Object.keys(state.upgrades).every((id) => !!E.UPGRADE_MAP[id]) && ALL_UPGRADES.length === CULTIVATION.length + TECHNIQUES.length + FAITH_UPGRADES.length,
+      '参悟表覆盖三层（修真 + 技艺 + 法宝）',
+      Object.keys(state.upgrades).every((id) => !!E.UPGRADE_MAP[id]) && ALL_UPGRADES.length === CULTIVATION.length + TECHNIQUES.length + TREASURES.length + FAITH_UPGRADES.length,
     )
   }
 }

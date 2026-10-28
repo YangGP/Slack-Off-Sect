@@ -15,6 +15,27 @@ function setup() {
   return { state, derived }
 }
 
+export function treasureHuntRegression({ ok }) {
+  const prepare = (reduction) => {
+    const run = setup(), { state: s, derived: d } = run
+    s.realm = 6
+    s.disciples.members = s.disciples.members.slice(0, 1)
+    s.disciples.members[0].realm = 5
+    s.resources.warrant = E.money(2000)
+    s.hunting.randomSeed = 1
+    Object.assign(s.hunting.settings, { selectedFieldId: 'deepwoods', teamIds: [s.disciples.members[0].id], autoRepeat: true, useSupply: false })
+    d.huntInjuryReduction = reduction
+    d.max.spiritFur = E.money(1e6)
+    return run
+  }
+  const plain = prepare(0), guarded = prepare(0.8)
+  E.advanceOfflineHunt(plain.state, plain.derived, 1200)
+  E.advanceOfflineHunt(guarded.state, guarded.derived, 1200)
+  ok('相同随机种子的离线猎杀应用法宝减伤并结算进阶灵绒',
+    plain.state.hunting.statistics.completedMissions < guarded.state.hunting.statistics.completedMissions &&
+    guarded.state.hunting.statistics.completedMissions === 20 && guarded.state.resources.spiritFur.gt(0))
+}
+
 /** 真实旧档结构：已付100信符，岗位只保存在任务快照中。 */
 function legacySave(version, disabled = false) {
   const { state, derived } = setup()

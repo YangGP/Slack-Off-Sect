@@ -1,7 +1,7 @@
 /**
  * 宗门外交 —— 数据：把过剩资源换成紧缺的稀缺资源。
  *
- * 首版三家宗门、固定汇率 + 机缘骰、主动交易、纯交换无纵深。
+ * 五家宗门、固定汇率 + 机缘骰；关系等级提升所得并解锁专属机缘。
  * 交易不付冷却，改与猎杀共用「信符」（warrant）：每回互市消耗 50 枚，
  * 备猎与互市抢同一份凭信（来源：执符使岗位）。
  * 方案与决策见 docs/ROADMAP.md D6。
@@ -25,6 +25,20 @@ export const DIPLOMACY = {
   MIN_REALM: 3,
 }
 
+/**
+ * 宗门关系等级（2026-10-28）：长期互市积累好感，收益按宗独立。
+ * 积分：每回成功互市 +1，触发机缘再 +1；随转世/飞升/身死重置（模块切片换新）。
+ */
+export const RELATION_TIERS = [
+  { id: 0, name: '初识', min: 0, fortuneBonus: 0, gainBonus: 0 },
+  { id: 1, name: '相熟', min: 30, fortuneBonus: 0.02, gainBonus: 0 },
+  { id: 2, name: '友好', min: 100, fortuneBonus: 0.04, gainBonus: 0.04 },
+  { id: 3, name: '深交', min: 300, fortuneBonus: 0.06, gainBonus: 0.08 },
+]
+
+/** 关系点数上限（sanitize 用） */
+export const RELATION_MAX_POINTS = 9999
+
 export const DIPLOMACY_SECTS = [
   {
     id: 'herbValley',
@@ -36,6 +50,7 @@ export const DIPLOMACY_SECTS = [
     fortune: [
       { lootRate: { insight: 120 }, floor: { insight: 40 } },
       { loot: { immortalHerb: 2 } },
+      { loot: { immortalHerb: 4 }, deepBondOnly: true },
     ],
   },
   {
@@ -48,6 +63,7 @@ export const DIPLOMACY_SECTS = [
     fortune: [
       { lootRate: { insight: 120 }, floor: { insight: 40 } },
       { loot: { steel: 2 } },
+      { loot: { steel: 4 }, deepBondOnly: true },
     ],
   },
   {
@@ -60,6 +76,7 @@ export const DIPLOMACY_SECTS = [
     fortune: [
       { lootRate: { insight: 120 }, floor: { insight: 40 } },
       { loot: { spiritTalisman: 1 } },
+      { loot: { spiritTalisman: 2 }, deepBondOnly: true },
     ],
   },
   {
@@ -74,6 +91,7 @@ export const DIPLOMACY_SECTS = [
     fortune: [
       { lootRate: { insight: 120 }, floor: { insight: 40 } },
       { loot: { mithril: 1 } },
+      { loot: { mithril: 2 }, deepBondOnly: true },
     ],
   },
   {
@@ -88,6 +106,7 @@ export const DIPLOMACY_SECTS = [
     fortune: [
       { lootRate: { insight: 120 }, floor: { insight: 40 } },
       { loot: { crystal: 5 } },
+      { loot: { crystal: 10 }, deepBondOnly: true },
     ],
   },
 ]
