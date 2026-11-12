@@ -10,7 +10,7 @@
 node tools/run.mjs breakthrough-time-audit --paired --hours=1008 --seed=1 --faith=growth --visits=waking --decision-seconds=150 --batch-actions=12 --reserve=ready --details=decisions --record=true --wall-seconds=7200
 ```
 
-这是正式长跑示例，本轮未执行。每个样本的累计计算预算最多 7200 秒；预算结束表示测量暂停，不代表游戏不可达。汇总结果仍在 `.smoke-breakthrough-time/`，资源原始记录在 `.resource-records/<runId>/`，不由工具构建清理。
+这是正式长跑用法示例，执行范围遵守项目规则及当前授权。每个样本的累计计算预算最多 7200 秒；预算结束表示测量暂停，不代表游戏不可达。汇总结果仍在 `.smoke-breakthrough-time/`，资源原始记录在 `.resource-records/<runId>/`，不由工具构建清理。
 
 记录内容包括：分窗口的实际资源增加／减少、用途和手动／自动加工产量、事件与重置收支；每30分钟的库存、仓容和产消率快照；破境缺料、仓容不足、满仓、加工与缺供累计时长，以及少量关键节点。`blockers.csv` 的 `sampled_fraction` 是单项时长除以所属阶段观察时长，重叠项不能相加为总等待。突破和重置有前后快照，研究与首次设施仅记节点；不保存普通动作轨迹、完整加工计划或反复变化的可购买状态。金额使用 Decimal 字符串，无上限仓容单独标记。缺料时长仍按原观察边界统计，降低落盘频率不降低内存中的收支观察频率。
 

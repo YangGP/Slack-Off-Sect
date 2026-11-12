@@ -1,6 +1,7 @@
 # 项目协作约定
 
 - 开始任务前，先读取并遵循 `.ds/RULES.md`，再按需阅读 `.ds/tasks/` 中与当前任务相关的文档。
+- 项目架构、核心机制与代码模块映射见 [ARCHITECTURE 架构说明](docs/ARCHITECTURE.md)；开展需求分析、设计、编码或代码审查前，先阅读该文档，并结合当前源码确认相关实现。
 - Codex 负责需求分析、设计、编写实施说明、代码审查和验证；任务文档写入 `.ds/tasks/`，参考 `.ds/TASK-TEMPLATE.md`。
 - 用户自行调用 DeepSeek 编码，再将代码、补丁或 bundle 带回 Codex 审查；Codex 不直接调用 DeepSeek API，除审查后的少量轻微修正及用户明确指定的直接实施任务外，不自行接管业务编码。
 - DeepSeek 开始实施或返修前，将任务文件改为 `DOING-`；实施完成、交回审查前改为 `REVIEW-`，同步文首状态、任务索引及引用路径。
