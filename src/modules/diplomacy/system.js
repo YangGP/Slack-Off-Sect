@@ -4,7 +4,6 @@ import { RESOURCE_MAP } from '@/data/resources'
 import { isModuleEnabled } from '@/data/modules'
 import { recountDisciples } from '@/data/disciples'
 import { addResource, canAfford, payCost, pushLog, activeOf } from '@/game/systems/core'
-import { eventResourceRate } from '@/game/systems/events'
 import { MONEY_INFINITY, ZERO, money, moneyAvailable, moneyGt, moneyMax, moneyMin, moneySubtract } from '@/game/decimal'
 import { atLeast } from '@/game/numbers'
 
@@ -12,14 +11,14 @@ import { atLeast } from '@/game/numbers'
  * 宗门外交系统（五家宗门、关系收益 + 机缘骰）。
  *
  * 交易 = 玩家主动发起（在线），按固定汇率付出富余资源、另付信符（与猎杀共用同一池子）换回稀缺资源。
- * 机缘骰用独立随机序列（同猎杀），掉落按产能定价、有保底与仓储份额上限。
+ * 机缘骰用独立随机序列（同猎杀）。
  * 规则见 docs/ROADMAP.md D6。
  */
 
 export const DIPLOMACY_SCHEMA_VERSION = 1
 
 /** 每回互市的信符单价（金额域）：静态表里的字面值是 Number，进入金额运算前构造为 Decimal。 */
-const WARRANT_COST = money(DIPLOMACY.WARRANT_COST)
+const tradeWarrantCost = sect => money(sect.warrantCost ?? DIPLOMACY.WARRANT_COST)
 
 /** 派生仓容上限（金额）：无上限用金额哨兵，Number 的 Infinity 不跨域套用。 */
 function capacityOf(derived, res) {
@@ -34,6 +33,7 @@ export function createDiplomacyState() {
     statistics: { trades: 0, fortunes: 0 },
     relations: {},
     fortuneRemainders: {},
+    samplesClaimed: {},
     settings: { auto: false, sectId: 'starCliff', elapsed: 0, warrantReserve: 100, batch: 1 },
   }
 }
@@ -60,6 +60,8 @@ export function normalizeDiplomacyState(raw, fresh = createDiplomacyState()) {
       out.fortuneRemainders[sectId] = value
     }
   }
+  out.samplesClaimed = Object.fromEntries(Object.values(DIPLOMACY_SECT_MAP)
+    .filter(sect => sect.sample && raw?.samplesClaimed?.[sect.id] === true).map(sect => [sect.id, true]))
   const settings = out.settings || fresh.settings
   out.settings = { auto: settings.auto === true, sectId: Object.hasOwn(DIPLOMACY_SECT_MAP, settings.sectId) ? settings.sectId : 'starCliff',
     elapsed: Number.isFinite(settings.elapsed) ? Math.max(0, Math.min(60, settings.elapsed)) : 0,
@@ -85,15 +87,26 @@ export function relationTier(state, sectId) {
   return tier
 }
 
-/** 是否深交（解锁该宗专属机缘第三档）。 */
-function isDeepBond(state, sectId) {
-  return relationTier(state, sectId).id >= 3
+function tradeSample(state, sect) {
+  return state.diplomacy.samplesClaimed?.[sect.id] ? {} : sect.sample ?? {}
 }
 
-/** 互市可用的机缘选项：深交解锁 deepBondOnly 项，其余隐藏。 */
-function availableFortuneOptions(state, sect) {
-  const deep = isDeepBond(state, sect.id)
-  return (sect.fortune || []).filter((option) => !option.deepBondOnly || deep)
+function sampleWithRoom(state, derived, sect) {
+  return Object.entries(tradeSample(state, sect)).filter(([res, amount]) =>
+    capacityOf(derived, res).minus(state.resources[res] ?? ZERO).gte(amount))
+}
+
+function claimSample(state, derived, sect) {
+  const awarded = {}
+  for (const [res, amount] of sampleWithRoom(state, derived, sect)) {
+    const added = addResource(state, res, amount, capacityOf(derived, res))
+    if (added.gt(0)) {
+      awarded[res] = added
+      state.diplomacy.samplesClaimed ||= {}
+      state.diplomacy.samplesClaimed[sect.id] = true
+    }
+  }
+  return awarded
 }
 
 /** 累加关系积分（不越过 sanitize 上限）。 */
@@ -132,47 +145,17 @@ function sectFortuneChance(state, derived, sectId) {
   return Math.min(DIPLOMACY.FORTUNE_CAP, fortuneChance(state, derived) + relationTier(state, sectId).fortuneBonus)
 }
 
-/**
- * 单个机缘选项的掉落（预览与结算共用同一算法）：
- *   - { loot }          固定数量；
- *   - { lootRate, floor } 按产能秒数定价，保底不低于 floor，且单次不超过仓储的份额上限。
- * 保底优先于份额上限：仓储很小时 floor 仍成立，实际入库再由 addResource 按仓容截断。
- * 预览与结算均保留完整小数。
- */
-export function fortuneOptionRewards(state, derived, option) {
-  const out = {}
-  if (option.loot) {
-    for (const [res, amount] of Object.entries(option.loot)) {
-      if (RESOURCE_MAP[res]) out[res] = (out[res] ?? ZERO).plus(money(amount))
-    }
-    return out
-  }
-  for (const [res, seconds] of Object.entries(option.lootRate || {})) {
-    if (!RESOURCE_MAP[res]) continue
-    // rate 是每秒产量（金额），seconds 是定价秒数（Number）：乘法在 Decimal 域完成。
-    const rate = money(eventResourceRate(state, derived, res))
-    const floor = money(option.floor?.[res] ?? ZERO)
-    // 份额上限按「有仓容才算份额」：缺失仓容按 0 处理（沿用旧口径），无上限哨兵则是真无上限。
-    const share = moneyMax(ZERO, derived?.max?.[res] ?? ZERO).times(DIPLOMACY.FORTUNE_STORAGE_SHARE)
-    const bounded = moneyMax(floor, moneyMin(rate.times(seconds), moneyMax(floor, share)))
-    out[res] = bounded
-  }
-  return out
+export function fortuneRewards(state, derived, sect) {
+  const deep = relationTier(state, sect.id).id >= 3
+  const option = sect.fortune.find(entry => !!entry.deepBondOnly === deep)
+  return Object.fromEntries(Object.entries(option?.loot ?? {}).map(([res, amount]) => [res, money(amount)]))
 }
 
-/**
- * 机缘掉落估价（预览用）：把各选项的掉落按资源聚合，取每项最大值。
- * 只读，不消耗随机数。
- */
-export function fortuneRewards(state, derived, sect) {
-  const out = {}
-  for (const option of availableFortuneOptions(state, sect)) {
-    const picked = fortuneOptionRewards(state, derived, option)
-    for (const [res, amount] of Object.entries(picked)) {
-      out[res] = moneyMax(out[res] ?? ZERO, amount)
-    }
-  }
-  return out
+function hasTradeRoom(state, derived, sect, gains, fortune) {
+  return hasRoomForGains(state, derived, gains)
+    || sampleWithRoom(state, derived, sect).length > 0
+    || (sectFortuneChance(state, derived, sect.id) > 0 && hasRoomForGains(state, derived, fortune))
+    || (!!sect.extra && hasRoomForGains(state, derived, { [sect.extra.resource]: sect.extra.max }))
 }
 
 /**
@@ -200,7 +183,10 @@ export function tradePreview(state, derived, sectId) {
   if (!sect) return null
   const warrant = money(state.resources.warrant ?? ZERO)
   const gains = tradeGains(state, sect)
-  const hasRoom = hasRoomForGains(state, derived, gains)
+  const fixedRoom = hasRoomForGains(state, derived, gains)
+  const fortune = fortuneRewards(state, derived, sect)
+  const hasRoom = hasTradeRoom(state, derived, sect, gains, fortune)
+  const warrantCost = tradeWarrantCost(sect)
   let overflow = false
   if (hasRoom) {
     for (const [res, amount] of Object.entries(gains)) {
@@ -215,15 +201,18 @@ export function tradePreview(state, derived, sectId) {
     sect,
     gains,
     unlocked: isDiplomacyUnlocked(state) && state.realm >= (sect.realm || 3),
-    warrantCost: WARRANT_COST,
+    warrantCost,
     warrant,
-    warrantEnough: atLeast(warrant, WARRANT_COST),
+    warrantEnough: atLeast(warrant, warrantCost),
     affordable: canAfford(state, sect.pays),
     hasRoom,
+    fixedRoom,
     overflow,
+    sample: tradeSample(state, sect),
+    extra: sect.extra,
     // 该宗机缘概率：全局（基础+山门+法宝）与宗门关系加成合计，仍受总上限约束。
     fortuneChance: sectFortuneChance(state, derived, sectId),
-    fortuneOptions: fortuneRewards(state, derived, sect),
+    fortuneOptions: fortune,
     relation: { points: relationPoints(state, sectId), tier: relationTier(state, sectId) },
   }
 }
@@ -238,33 +227,40 @@ export function tradeWithSect(state, derived, sectId) {
     if (!sect) return { ok: false, reason: '未知宗门' }
     if (!isDiplomacyUnlocked(state)) return { ok: false, reason: '尚未与邻宗建立往来' }
     if (state.realm < (sect.realm || 3)) return { ok: false, reason: '尚未达到该宗互市境界' }
-    if (!atLeast(state.resources.warrant ?? ZERO, WARRANT_COST)) return { ok: false, reason: `信符不足 ${DIPLOMACY.WARRANT_COST}` }
+    const warrantCost = tradeWarrantCost(sect)
+    if (!atLeast(state.resources.warrant ?? ZERO, warrantCost)) return { ok: false, reason: `信符不足 ${warrantCost}` }
     if (!canAfford(state, sect.pays)) return { ok: false, reason: '材料不足' }
-    if (!hasRoomForGains(state, derived, sect.gains)) return { ok: false, reason: '仓储已满' }
+    const fixed = tradeGains(state, sect)
+    const reward = fortuneRewards(state, derived, sect)
+    if (!hasTradeRoom(state, derived, sect, fixed, reward)) return { ok: false, reason: '仓储已满' }
 
-    setResourceValue(state, "warrant", moneyAvailable(state.resources.warrant ?? ZERO, WARRANT_COST), { source: 'diplomacy/system.js:tradeWithSect' })
+    setResourceValue(state, 'warrant', moneyAvailable(state.resources.warrant ?? ZERO, warrantCost), { source: 'diplomacy:trade' })
     payCost(state, sect.pays)
     // 关系等级收益：兑换所得 ×(1+gainBonus)（只加所得不降支付），机缘概率加宗门加成。
     const gains = {}
-    for (const [res, amount] of Object.entries(tradeGains(state, sect))) {
+    for (const [res, amount] of Object.entries(fixed)) {
       gains[res] = addResource(state, res, amount, capacityOf(derived, res))
     }
 
-    // 机缘骰：命中则在候选里随机选一档（独立随机序列）；深交解锁专属第三档。
+    const sample = claimSample(state, derived, sect)
     let fortune = null
-    const options = availableFortuneOptions(state, sect)
-    const chance = sectFortuneChance(state, derived, sect.id)
-    const fortuneTriggered = options.length > 0 && diplomacyRandom(state.diplomacy) < chance
+    const fortuneTriggered = Object.keys(reward).length > 0
+      && diplomacyRandom(state.diplomacy) < sectFortuneChance(state, derived, sect.id)
     if (fortuneTriggered) {
-      const option = options[Math.floor(diplomacyRandom(state.diplomacy) * options.length) % options.length]
-      const picked = fortuneOptionRewards(state, derived, option)
-      for (const [res, amount] of Object.entries(picked)) {
+      for (const [res, amount] of Object.entries(reward)) {
         const added = addResource(state, res, amount, capacityOf(derived, res))
         if (added.gt(0)) {
-          fortune = fortune || {}
-          fortune[res] = (fortune[res] ?? ZERO).plus(added)
+          fortune ||= {}
+          fortune[res] = added
         }
       }
+    }
+    const extra = {}
+    if (sect.extra && diplomacyRandom(state.diplomacy) < sect.extra.chance) {
+      const { resource, min, max } = sect.extra
+      const amount = min + Math.floor(diplomacyRandom(state.diplomacy) * (max - min + 1))
+      const added = addResource(state, resource, amount, capacityOf(derived, resource))
+      if (added.gt(0)) extra[resource] = added
     }
 
     state.diplomacy.statistics.trades += 1
@@ -272,16 +268,15 @@ export function tradeWithSect(state, derived, sectId) {
     // 关系积分：每回成功互市 +1，触发机缘再 +1（合计 +2）。
     addRelationPoints(state, sect.id, fortuneTriggered ? 2 : 1)
 
-    const gainText = Object.entries(gains)
+    const received = Object.entries({ ...gains, ...sample, ...fortune, ...extra })
       .filter(([, amount]) => amount.gt(0))
-      .map(([res, amount]) => `${RESOURCE_MAP[res]?.name || res} ×${amount}`)
-      .join('、')
-    const fortuneText = fortune
-      ? Object.entries(fortune).map(([res, amount]) => `${RESOURCE_MAP[res]?.name || res} ×${amount}`).join('、')
-      : ''
-    pushLog(state, `与${sect.name}互市：付出${Object.keys(sect.pays).map(r => RESOURCE_MAP[r]?.name || r).join('、')}与信符 ${DIPLOMACY.WARRANT_COST} 枚，得 ${gainText}${fortuneText ? `；机缘得 ${fortuneText}` : ''}`, 'good')
+      .map(([res]) => {
+        const total = [gains, sample, fortune, extra].reduce((sum, source) => sum.plus(source?.[res] ?? ZERO), ZERO)
+        return `${RESOURCE_MAP[res]?.name || res} ×${total}`
+      }).join('、')
+    pushLog(state, `与${sect.name}互市：消耗信符 ${warrantCost} 枚，${received ? '得 ' + received : '本次无回报入库'}。`, 'good')
 
-    return { ok: true, gains, fortune, fortuneTriggered }
+    return { ok: true, gains, fortune, fortuneTriggered, sample, extra }
 
   })
 }
@@ -304,12 +299,12 @@ export function deactivateDiplomacy(state) {
 /** 界面提示：信符充足、材料齐全且固定回报有仓容时返回该宗名（供角标）。 */
 export function tradeAvailable(state, derived) {
   if (!isDiplomacyUnlocked(state)) return null
-  if (!atLeast(state.resources.warrant ?? ZERO, WARRANT_COST)) return null
   return Object.keys(DIPLOMACY_SECT_MAP).find(id => {
     const sect = DIPLOMACY_SECT_MAP[id]
     if (state.realm < (sect.realm || 3)) return false
     if (!canAfford(state, sect.pays)) return false
-    return hasRoomForGains(state, derived, sect.gains)
+    if (!atLeast(state.resources.warrant ?? ZERO, tradeWarrantCost(sect))) return false
+    return hasTradeRoom(state, derived, sect, tradeGains(state, sect), fortuneRewards(state, derived, sect))
   }) || null
 }
 
@@ -321,7 +316,7 @@ export function tradeBatch(state, derived, sectId, count = 1, automated = false)
   let done = 0
   const reserve = automated ? state.settings.craftReserves || {} : {}
   for (let i = 0; i < limit; i++) {
-    if (automated && money(state.resources.warrant || ZERO).minus(DIPLOMACY.WARRANT_COST).lt(state.diplomacy.settings.warrantReserve)) break
+    if (automated && money(state.resources.warrant || ZERO).minus(tradeWarrantCost(sect)).lt(state.diplomacy.settings.warrantReserve)) break
     if (automated && Object.entries(sect.pays).some(([r, n]) => money(state.resources[r] || ZERO).minus(n).lt(reserve[r] || ZERO))) break
     const result = tradeWithSect(state, derived, sectId)
     if (!result.ok) break
@@ -347,33 +342,36 @@ function offlineAutoTrade(state, derived, sectId, requested) {
   const sect = DIPLOMACY_SECT_MAP[sectId]
   if (!sect || !isDiplomacyUnlocked(state) || state.realm < (sect.realm || 3)) return false
   const settings = state.diplomacy.settings
+  const warrantCost = tradeWarrantCost(sect)
   let remaining = Math.max(0, Math.floor(requested)), completed = 0
   // 每段停在下一关系档位，最多四段；不按离线交易次数逐趟循环。
   while (remaining > 0) {
     const tier = relationTier(state, sect.id)
     const gains = tradeGains(state, sect)
-    const options = availableFortuneOptions(state, sect)
-    const chance = money(options.length ? sectFortuneChance(state, derived, sect.id) : 0)
-    const expectedFortune = {}
-    for (const option of options) {
-      for (const [res, amount] of Object.entries(fortuneOptionRewards(state, derived, option))) {
-        expectedFortune[res] = (expectedFortune[res] ?? ZERO).plus(amount.times(chance).div(options.length))
-      }
+    const reward = fortuneRewards(state, derived, sect)
+    const chance = money(Object.keys(reward).length ? sectFortuneChance(state, derived, sect.id) : 0)
+    const expectedFortune = Object.fromEntries(Object.entries(reward).map(([res, amount]) => [res, amount.times(chance)]))
+    if (sect.extra) {
+      const { resource, chance: extraChance, min, max } = sect.extra
+      expectedFortune[resource] = (expectedFortune[resource] ?? ZERO).plus(money(extraChance).times((min + max) / 2))
     }
+    const sample = Object.fromEntries(sampleWithRoom(state, derived, sect))
     state.diplomacy.fortuneRemainders ||= {}
     const remainder = money(state.diplomacy.fortuneRemainders[sect.id] || 0)
-    let count = Math.min(remaining, Math.floor(Math.max(0, money(state.resources.warrant || ZERO).minus(settings.warrantReserve).div(WARRANT_COST).toNumber())))
+    let count = Math.min(remaining, Math.floor(Math.max(0, money(state.resources.warrant || ZERO).minus(settings.warrantReserve).div(warrantCost).toNumber())))
     for (const [res, n] of Object.entries(sect.pays)) {
       const free = moneyMax(ZERO, money(state.resources[res] || ZERO).minus(state.settings.craftReserves?.[res] || ZERO))
       count = Math.min(count, Math.floor(free.div(n).toNumber()))
     }
     let roomTrips = 0
-    for (const [res, amount] of Object.entries(gains)) {
+    for (const res of new Set([...Object.keys(gains), ...Object.keys(expectedFortune), ...Object.keys(sample)])) {
       const cap = capacityOf(derived, res)
-      // 与固定所得重叠的期望机缘也占仓，避免仓满后仍整批扣费。
-      const perTrip = amount.plus(expectedFortune[res] ?? ZERO)
+      const perTrip = (gains[res] ?? ZERO).plus(expectedFortune[res] ?? ZERO)
       const room = moneyMax(ZERO, cap.minus(state.resources[res] || ZERO))
-      roomTrips = Math.max(roomTrips, cap.isFinite() ? room.div(perTrip).ceil().toNumber() : remaining)
+      if (!room.gt(0)) continue
+      const afterSample = moneyMax(ZERO, room.minus(sample[res] ?? ZERO))
+      const trips = perTrip.gt(0) ? afterSample.div(perTrip).ceil().toNumber() : 0
+      roomTrips = Math.max(roomTrips, sample[res] ? Math.max(1, trips) : trips)
     }
     count = Math.min(count, roomTrips)
     const next = RELATION_TIERS[tier.id + 1]
@@ -383,8 +381,9 @@ function offlineAutoTrade(state, derived, sectId, requested) {
     }
     if (!(count > 0)) break
     payCost(state, Object.fromEntries(Object.entries(sect.pays).map(([res, n]) => [res, money(n).times(count)])))
-    setResourceValue(state, 'warrant', money(state.resources.warrant).minus(WARRANT_COST.times(count)), { source: 'diplomacy:offline' })
+    setResourceValue(state, 'warrant', money(state.resources.warrant).minus(warrantCost.times(count)), { source: 'diplomacy:offline' })
     for (const [res, amount] of Object.entries(gains)) addResource(state, res, amount.times(count), capacityOf(derived, res))
+    claimSample(state, derived, sect)
     for (const [res, amount] of Object.entries(expectedFortune)) addResource(state, res, amount.times(count), capacityOf(derived, res))
     const expectedEvents = remainder.plus(chance.times(count))
     const fortunes = expectedEvents.floor().toNumber()

@@ -63,6 +63,7 @@ const costText = cost => Object.entries(cost).map(([id, amount]) => `${RESOURCE_
       <strong class="small">培养与记录</strong>
       <p class="small">同心 {{ Math.round((member.loyalty ?? 1) * 100) }}%<span v-if="member.injury > 0"> · 伤后恢复 {{ fmtTime(member.injury) }}</span></p>
       <div class="member-actions">
+        <button v-if="member.injury > 0" class="btn" :disabled="!canAfford(state, { huntRecovery: 1 })" @click="actions.healHuntInjury(member.id)">使用回复丹 ×1</button>
         <button class="btn" :aria-pressed="member.focus" @click="actions.setDiscipleFocus([member.id], !member.focus)">{{ member.focus ? '取消重点' : '标为重点' }}</button>
         <button class="btn" :disabled="member.loyalty >= 1 || !canAfford(state, loyalty)" @click="actions.samsara('cultivateLoyalty', member.id)">同心培养</button>
         <button v-if="member.realm >= 10" class="btn" :disabled="member.finalReady || !canAfford(state, FINAL_PREPARATION_COST)" @click="actions.samsara('finalPreparation', member.id)">{{ member.finalReady ? '终极准备就绪' : '终极准备' }}</button>

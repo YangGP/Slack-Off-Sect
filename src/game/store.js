@@ -870,6 +870,15 @@ export const actions = {
     state.hunting.settings.useSupply = value === true
     saveNow()
   },
+  huntSetCharm(value) {
+    state.hunting.settings.useCharm = value === true
+    saveNow()
+  },
+  healHuntInjury(id) {
+    const healed = E.healHuntInjury(state, id)
+    if (healed) saveNow()
+    return healed
+  },
   diplomacyBatch(sectId, count = 1) {
     const result = E.tradeBatch(state, derived, sectId, count)
     E.recompute(state, derived)

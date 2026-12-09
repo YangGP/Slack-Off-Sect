@@ -472,6 +472,8 @@ function approximateSegment(state, derived, segment, opts) {
     autoAssignTalentJobs(state)
     recompute(state, derived, dt)
 
+    const huntInjuries = state.hunting?.settings.autoRepeat
+      ? new Map(state.disciples.members.filter(member => member.injury > 0).map(member => [member.id, member.injury])) : null
     // 3) 按修满和调息边界推进培养；已开启自动突破遵守同一支付限制。
     advanceDiscipleGrowth(state, derived, dt)
     if (settleExpiredThreat(state, derived)) recompute(state, derived, dt)
@@ -547,8 +549,8 @@ function approximateSegment(state, derived, segment, opts) {
     trackPeak(state)
     if (advanceWorlds(state, derived, dt)) recompute(state, derived, dt)
 
-    // 7) 可选模块的离线快进（猎杀按可完成趟数批量估算；无该钩子的模块不推进）。
-    if (runModuleOfflineTicks(state, derived, dt, { startAt: startMs, endAt: opts.endAt, stats })) {
+    // 7) 可选模块的离线快进（猎杀按自动周期推进伤病与出征；无该钩子的模块不推进）。
+    if (runModuleOfflineTicks(state, derived, dt, { startAt: startMs, endAt: opts.endAt, stats, huntInjuries })) {
       recompute(state, derived, dt)
     }
 

@@ -60,6 +60,39 @@ function legacySave(version, disabled = false) {
   return state
 }
 
+export function huntSupplyRegression({ ok, close }) {
+  const { state, derived } = setup()
+  state.realm = 4
+  const [first, second] = state.disciples.members
+  first.realm = second.realm = 4
+  state.resources.huntSupply = E.money(1)
+  state.resources.huntCharm = E.money(2)
+  state.resources.huntRecovery = E.money(1)
+  Object.assign(state.hunting.settings, { useSupply: true, useCharm: true })
+  const teamIds = [first.id, second.id]
+  const quote = E.huntPreview(state, derived, 'foothills', teamIds)
+  const result = E.departHunt(state, derived, { fieldId: 'foothills', teamIds })
+  ok('山麓跳过活力丹，溢出成功率计入预览和确定掉落',
+    quote.expectedSuccess === 2 && quote.rows[0].p > 1 && result.outcome.successCount === 2 &&
+    close(quote.expectedGains.beastHide, result.outcome.gains.beastHide) &&
+    E.moneyEq(state.resources.huntSupply, 1) && E.moneyEq(state.resources.huntCharm, 1))
+  E.departHunt(state, derived, { fieldId: 'deepwoods', teamIds })
+  ok('两人出征各消耗一份补给', E.moneyIsZero(state.resources.huntSupply) && E.moneyIsZero(state.resources.huntCharm))
+  first.injury = 180
+  ok('回复丹只治疗一次并扣一份', E.healHuntInjury(state, first.id) && first.injury === 0 &&
+    !E.healHuntInjury(state, first.id) && E.moneyIsZero(state.resources.huntRecovery))
+  const guarded = setup()
+  Object.assign(guarded.state.hunting.settings, { useCharm: true, autoRepeat: true })
+  guarded.state.resources.huntSupply = E.money(3)
+  guarded.state.hunting.settings.useSupply = true
+  const restored = normalizeState(JSON.parse(JSON.stringify(guarded.state)))
+  ok('旧药散库存与开关保留，猎神符开关读档保留', restored.hunting.settings.useSupply &&
+    restored.hunting.settings.useCharm && E.moneyEq(restored.resources.huntSupply, 3))
+  guarded.state.disciples.members.forEach(member => { member.injury = 180 })
+  E.advanceOfflineHunt(guarded.state, guarded.derived, 180)
+  ok('伤员在同一离线段恢复后归队', guarded.state.hunting.statistics.completedMissions === 1)
+}
+
 export function instantHuntRegression({ ok }) {
   const { state, derived } = setup()
   const ids = state.disciples.members.map(member => member.id)
@@ -139,6 +172,7 @@ export function huntingLoop(harness) {
   const { ok, close, section } = harness
   section('即时猎杀与周期执行')
   instantHuntRegression(harness)
+  huntSupplyRegression(harness)
   automaticHuntRegression(harness)
   const { state, derived } = setup()
   const [plain, gifted] = state.disciples.members

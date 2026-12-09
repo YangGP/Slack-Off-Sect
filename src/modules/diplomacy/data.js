@@ -17,10 +17,6 @@ export const DIPLOMACY = {
   FORTUNE_PER_GATE: 0.01,
   /** 机缘概率上限。 */
   FORTUNE_CAP: 0.35,
-  /** 机缘掉落按产能定价时，单次最多给仓储的份额（同事件奖励口径）。 */
-  FORTUNE_STORAGE_SHARE: 0.2,
-  /** 机缘产出按产能秒数定价的秒数。 */
-  FORTUNE_RATE_SECONDS: 120,
   /** 开放境界：筑基起（3），与《山野猎法》看齐；实际还受《邻宗往来》研究与山门约束。 */
   MIN_REALM: 3,
 }
@@ -44,70 +40,52 @@ export const DIPLOMACY_SECTS = [
     id: 'herbValley',
     name: '药泉谷',
     glyph: '泉',
-    desc: '谷中医药汤泉常年不冷，缺的是灵草入药。愿以灵石换灵草。',
-    pays: { herb: 300 },
-    gains: { stone: 25 },
-    fortune: [
-      { lootRate: { insight: 120 }, floor: { insight: 40 } },
-      { loot: { immortalHerb: 2 } },
-      { loot: { immortalHerb: 4 }, deepBondOnly: true },
-    ],
+    desc: '灵泉滋养药圃，出产灵草，偶得仙草；谷中以灵石维持泉阵。',
+    pays: { stone: 25 },
+    gains: { herb: 200 },
+    fortune: [{ loot: { immortalHerb: 2 } }, { loot: { immortalHerb: 4 }, deepBondOnly: true }],
   },
   {
     id: 'ironMountain',
     name: '黑铁山',
     glyph: '铁',
-    desc: '以矿立宗，炉火昼夜不熄，柴薪却年年见底。愿以灵石玄铁换灵木。',
+    desc: '以矿立宗，出产玄铁与玄钢，常收灵木以备炉火。',
     pays: { wood: 600 },
-    gains: { stone: 30, ore: 20 },
-    fortune: [
-      { lootRate: { insight: 120 }, floor: { insight: 40 } },
-      { loot: { steel: 2 } },
-      { loot: { steel: 4 }, deepBondOnly: true },
-    ],
+    gains: { ore: 40 },
+    fortune: [{ loot: { steel: 2 } }, { loot: { steel: 4 }, deepBondOnly: true }],
   },
   {
     id: 'sumeruTemple',
     name: '须弥寺',
     glyph: '寺',
-    desc: '古刹香火鼎盛，收拢念力却少门路。愿以灵石换香火。',
+    desc: '寺中养护一片灵木，收取香火以稳固林中符阵。',
     pays: { faith: 150 },
-    gains: { stone: 20 },
-    fortune: [
-      { lootRate: { insight: 120 }, floor: { insight: 40 } },
-      { loot: { spiritTalisman: 1 } },
-      { loot: { spiritTalisman: 2 }, deepBondOnly: true },
-    ],
+    gains: { wood: 900 },
+    fortune: [{ loot: { spiritTalisman: 1 } }, { loot: { spiritTalisman: 2 }, deepBondOnly: true }],
   },
   {
-    // 秘银的炼虚前唯一稳定来源：定价偏高，只换不回，防止用基础资源套利。
     id: 'silverGorge',
     realm: 5,
     name: '银溪谷',
     glyph: '银',
-    desc: '谷中银脉丰而炉火弱，缺的是砌炉的灵石与锻炉的玄铁。元婴起可换取少量秘银，催引宗门凝晶。',
-    pays: { ore: 500, stone: 300 },
-    gains: { mithril: 3 },
-    fortune: [
-      { lootRate: { insight: 120 }, floor: { insight: 40 } },
-      { loot: { mithril: 1 } },
-      { loot: { mithril: 2 }, deepBondOnly: true },
-    ],
+    desc: '谷中矿脉丰厚，以矿石换取砌炉的灵石与锻炉的玄铁，偶尔附送秘银。',
+    pays: { ore: 60, stone: 30 },
+    gains: { rock: 720 },
+    warrantCost: 20,
+    sample: { mithril: 1 },
+    extra: { resource: 'mithril', chance: 0.3, min: 1, max: 3 },
+    fortune: [{ loot: { mithril: 2 } }, { loot: { mithril: 3 }, deepBondOnly: true }],
   },
   {
-    // 灵晶的少量补充渠道：定价刻意偏高且受信符限流，不能替代凝晶产线。
     id: 'starCliff',
     realm: 4,
     name: '星崖观',
     glyph: '星',
-    desc: '观星炼晶，晶核成色极稳，却少灵机推演与香火定纹。愿以灵晶换道札与香火。',
-    pays: { insight: 900, faith: 120 },
-    gains: { crystal: 10 },
-    fortune: [
-      { lootRate: { insight: 120 }, floor: { insight: 40 } },
-      { loot: { crystal: 5 } },
-      { loot: { crystal: 10 }, deepBondOnly: true },
-    ],
+    desc: '观星聚气，出产灵石与少量灵晶，常收灵机推演与香火定纹。',
+    pays: { insight: 300, faith: 40 },
+    gains: { stone: 160 },
+    sample: { crystal: 10 },
+    fortune: [{ loot: { crystal: 10 } }, { loot: { crystal: 15 }, deepBondOnly: true }],
   },
 ]
 

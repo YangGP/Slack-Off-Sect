@@ -5,7 +5,7 @@ import { normalizeWorldFacilities } from './worldFacilities.js'
 export const SAMSARA = {
   version: 1, daoCoefficient: 0.08, loyaltyFloor: 0.5, loyaltyDays: 30,
   invitationSeconds: 21600, invitationMax: 3, minimumParty: 10,
-  failedDaoRatio: 0.25, injurySeconds: 1800, qiDecayFloor: 0.0005,
+  failedDaoRatio: 0.25, injurySeconds: 180, qiDecayFloor: 0.0005,
 }
 
 export const DAO_PERKS = [

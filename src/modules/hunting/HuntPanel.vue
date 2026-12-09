@@ -6,7 +6,6 @@
 import { computed } from 'vue'
 import { state, derived, actions } from '@/game/store'
 import { HUNT, HUNT_FIELDS, HUNT_FIELD_MAP } from './data.js'
-import { DIPLOMACY } from '@/modules/diplomacy/data.js'
 import { REALMS } from '@/data/realms'
 import { resourceName } from '@/data/resources'
 import { canDepart, huntPreview, resolveHuntTeam, huntCost } from '@/game/engine'
@@ -84,13 +83,14 @@ function setInterval(value) {
           <p>猎场供宜居兽材、修为物品与培养消耗品；宗门成长资源由外交交换。受伤暂不能出征，但仍能自然修炼。</p>
           <p>可选择有猎杀天赋的弟子参与，普通弟子自动补足至多 {{ HUNT.TEAM_MAX }} 人；每次消耗 {{ cost }} 枚信符，不占用岗位、不改变生产。</p>
           <p>自动重复按固定间隔执行；间隔只改变频率，不改变单次奖励。</p>
-          <p>信符与外交共用：每回互市消耗 {{ DIPLOMACY.WARRANT_COST }} 枚。</p>
-          <p>兽材按整数入库，不足 1 的部分跨次累计。</p>
+          <p>外交互市也会消耗信符。</p>
+          <p>兽材按实际数量入库，受仓容限制。</p>
         </template></HoverTip>
       <span class="hint">普通三猎场随境界开放，高级三猎场需道果资格</span>
     </div>
     <div class="box-body">
-      <label v-if="unlocked" class="small hunt-supply"><input type="checkbox" :checked="settings.useSupply" @change="actions.huntSetSupply($event.target.checked)" /> <HoverTip label="使用护身药散" description="每人消耗一份，受伤率减半；死亡风险不变。" /></label>
+      <label v-if="unlocked" class="small hunt-supply"><input type="checkbox" :checked="settings.useSupply" @change="actions.huntSetSupply($event.target.checked)" /> <HoverTip label="使用活力丹" description="每趟一份，全队受伤率减半；山麓跳过用药。" /></label>
+      <label v-if="unlocked" class="small hunt-supply"><input type="checkbox" :checked="settings.useCharm" @change="actions.huntSetCharm($event.target.checked)" /> <HoverTip label="使用猎神符" description="每趟一份，全队成功率增加10个百分点。" /></label>
       <div v-if="!unlocked" class="empty">
         尚未开放猎杀：需掌握《山野猎法》，并启用执符堂（筑基期）。
       </div>
@@ -123,7 +123,7 @@ function setInterval(value) {
 
         <div v-if="selectedRows.length" class="hunt-bonus-results">
           <div v-for="row in selectedRows" :key="row.id" class="small">
-            {{ row.name }}：实际成功率 {{ fmtPercent(row.p, 1) }} · 收获倍率 ×{{ fmtFixed(row.y) }}
+            {{ row.name }}：实际成功率 {{ fmtPercent(Math.min(1, row.p), 1) }} · 收获倍率 ×{{ fmtFixed(row.y * (1 + Math.min(HUNT.OVERFLOW_YIELD_CAP, Math.max(0, row.p - 1)))) }}
           </div>
         </div>
 
@@ -135,7 +135,7 @@ function setInterval(value) {
             </tr>
             <tr>
               <td class="dim nowrap">单次费用</td>
-              <td class="num">{{ cost }} 信符</td>
+              <td class="num">{{ cost }} 信符<span v-if="teamIds.length && preview.supplies.vitality"> ＋ 活力丹 1</span><span v-if="teamIds.length && preview.supplies.charm"> ＋ 猎神符 1</span></td>
               <td class="dim nowrap">预计成功</td>
               <td class="num">{{ preview.expectedSuccess.toFixed(2) }} 人</td>
             </tr>
@@ -150,7 +150,7 @@ function setInterval(value) {
             </tr>
             <tr v-if="selectedRows.length">
               <td class="dim nowrap">
-                <HoverTip label="天赋额外收获"><template #tip>与相同阵容不计个人猎杀天赋时比较，已计入成功率上限。</template></HoverTip>
+                <HoverTip label="天赋额外收获"><template #tip>与相同阵容不计个人猎杀天赋时比较，已计入成功率溢出收益。</template></HoverTip>
               </td>
               <td class="num" colspan="3">
                 <span v-for="row in expectedGainRows" :key="row.res" style="margin-right: 12px">{{ row.name }} +{{ row.bonus }}</span>
