@@ -673,11 +673,11 @@ const CORE_CULTIVATION = [
   },
   {
     id: 'mentorship',
-    name: '传功授业',
+    name: '丹道育养',
     glyph: '授',
     cost: { insight: 2400 },
-    desc: '把讲经的道理落到人身上：以灵气为人温养经脉，或以天材地宝为一次冲关护法。',
-    effectDesc: '因此可以对指定弟子传功加速修炼，或为其下一次突破预付护道材料。',
+    desc: '辨明药性，以丹药助弟子积累修为，以天材地宝为一次冲关护法。',
+    effectDesc: '解锁弟子服用丹药、凝元丹与九转丹即时增加修为，也可为下一次突破预付护道材料。',
     effects: { discipleTraining: true },
     needs: { upgrades: ['preachArt', 'oralTeaching', 'incenseVow'] },
   },
@@ -687,9 +687,9 @@ const CORE_CULTIVATION = [
     glyph: '教',
     cost: { insight: 3800, daoNote: 5 },
     desc: '因材施教，各随其器。学会后可在弟子页开启「自动突破」，由长老公断何人可冲关。',
-    effectDesc: '修满且无调息的弟子可自动发起突破：重点名单优先、缺料跳过等待，培养预算与宗门材料保留优先；仅在线结算，离线不突破。',
+    effectDesc: '修满且无调息的弟子可自动发起突破：重点名单优先、缺料跳过等待，培养预算与宗门材料保留优先；在线与有效离线均生效。',
     effects: { autoDiscipleBreakthrough: true },
-    // 前置《传功授业》与《知人善任》：自动突破属于培养策略，须先掌握手动培养与识人之明。
+    // 前置《丹道育养》与《知人善任》，保留旧研究标识以兼容存档。
     needs: { upgrades: ['mentorship', 'talentAssignment'] },
   },
   {
@@ -837,7 +837,7 @@ const CORE_CULTIVATION = [
   },
   {
     // 前期缓速（拆枢纽）：聚灵大阵、清风小院、典籍库不再挂本条，库房与「压制石材」承接主题；
-    // 费用定在满基础仓一档（200）——典籍库的石材造价反而压在本条之后，此前灵机仓容只有基础 200。
+    // 费用仍为 200 灵机，藏经阁提供少量前期仓容；典籍库所需石材在本条之后开放。
     id: 'quarryArt',
     name: '凿石要诀',
     glyph: '凿',
@@ -858,7 +858,7 @@ const CORE_CULTIVATION = [
   },
   {
     // 观气之后即可参悟（150 灵机，与观气法同档）：木屋与清风小院成对随本条显形，住房扩编让悟道者早上岗；
-    // 凿石要诀保留为基础仓容内唯一 200 满仓研究，典籍库仍压在其后的凿石段（石材造价需先会压制）。
+    // 典籍库仍压在凿石段之后：石材造价需先会压制。
     id: 'homePlanning',
     name: '居所营造',
     glyph: '居',

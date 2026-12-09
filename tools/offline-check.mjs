@@ -90,10 +90,10 @@ export function runOfflineChecks(ok) {
   training.upgrades.mentorship = true
   training.disciples.members[0].mentored = true
   training.disciples.members[0].cultivation = cultivationRequired(0) - 2
-  compare('传功修满后停功停费', training)
+  compare('旧传功标记不影响自然修炼与满境暂停', training)
   training.buildings.spiritField.count = 0
   training.resources.qi = E.money(1)
-  compare('传功断供、饥饿与人口流失', training)
+  compare('自然修炼、断供与人口流失', training)
 
   const crafting = populated()
   crafting.dao = E.money(1)

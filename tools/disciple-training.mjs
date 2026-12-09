@@ -1,6 +1,4 @@
 import * as E from './engine-fixture.mjs'
-import { REALMS } from '../src/data/realms.js'
-import { cultivationRequired } from '../src/data/disciples.js'
 
 /** 仅模拟玩家操作，不是游戏内自动突破。 */
 export function trainDisciples(state, derived, { mode = 'protected', random = Math.random, limit = 20, aid = false, onAttempt } = {}) {
@@ -39,18 +37,4 @@ export function trainDisciples(state, derived, { mode = 'protected', random = Ma
     }
   }
   return report
-}
-
-/** 传功登记：按入门顺序取前 limit 名仍可成长的成员受传功，其余关闭。 */
-export function enrollMentored(state, derived, { limit = 20 } = {}) {
-  const eligible = state.disciples.members
-    .filter(member => member.realm < REALMS.length - 1 && (member.cultivation || 0) < cultivationRequired(member.realm))
-    .sort((a, b) => a.id - b.id)
-    .slice(0, limit)
-  const ids = new Set(eligible.map(member => member.id))
-  const on = state.disciples.members.filter(member => ids.has(member.id) && !member.mentored).map(member => member.id)
-  const off = state.disciples.members.filter(member => !ids.has(member.id) && member.mentored).map(member => member.id)
-  if (off.length) E.setMentored(state, derived, off, false)
-  if (on.length) E.setMentored(state, derived, on, true)
-  return { mentored: ids.size, toggledOn: on.length, toggledOff: off.length }
 }

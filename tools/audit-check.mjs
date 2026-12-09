@@ -199,7 +199,7 @@ assert.ok(studying.upgrades.crystalCraft, '留存道札后应能真实扣费掌�
 const spiritPrereqs = createBot(studying, studyDerived, { realmCost: () => ({ spiritTalisman: 6 }) }).prerequisites()
 assert.ok(spiritPrereqs.upgrades.has('incenseVow'), '灵符投入需要追踪香火岗位的研究来源')
 assert.ok(spiritPrereqs.buildings.has('gate'), '灵符投入需要建立香火岗位的建筑来源')
-// 口传心授在列（每座典籍库 80 → 112）：60 座时灵机上限 200 + 60×112 = 6920，
+// 口传心授在列（每座典籍库 70 → 98）：灵机上限 200 + 150×10 + 60×98 = 7580，
 // 低于凝晶工艺现行灵机费用，才能真实触发「研究费超仓容」的扩仓追踪。
 studying.buildings.scriptureArchive.count = 60
 E.recompute(studying, studyDerived)

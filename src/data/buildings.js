@@ -312,8 +312,8 @@ const CORE_BUILDINGS = [
     group: 'cultivate',
     cost: { qi: 200, wood: 60 },
     priceRatio: 1.18,
-    desc: '弟子在此研读、论道，把典籍中的道理化为灵机。每座灵机产出 +10%；典籍收存与灵机仓容由典籍库承担。',
-    effects: { ratio: { insight: 0.1 } },
+    desc: '弟子在此研读、论道，把典籍中的道理化为灵机。每座灵机产出 +10%、灵机上限 +10。',
+    effects: { ratio: { insight: 0.1 }, storage: { insight: 10 } },
     needs: { building: { id: 'hut', count: 1 } },
   },
   {
@@ -323,8 +323,8 @@ const CORE_BUILDINGS = [
     group: 'cultivate',
     cost: { wood: 60, cutStone: 20 },
     priceRatio: 1.14,
-    desc: '书架分格、典籍归档，保存悟道所得，也方便弟子查阅。每座灵机上限 +80、灵机产出 +5%。',
-    effects: { storage: { insight: 80 }, ratio: { insight: 0.05 } },
+    desc: '书架分格、典籍归档，保存悟道所得，也方便弟子查阅。每座灵机上限 +70、灵机产出 +5%。',
+    effects: { storage: { insight: 70 }, ratio: { insight: 0.05 } },
     // 第二座藏经阁立起才显形（书多了才需归档）；石材造价又把它压在《凿石要诀》之后，
     // 成为石材线的第一座，不再与聚灵大阵、清风小院挤在同一时刻露面。
     needs: { building: { id: 'library', count: 2 } },

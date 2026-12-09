@@ -201,7 +201,6 @@ export function validateState(state, fresh) {
   result.settings.modules = moduleFlags
   result.settings.craftReservePercent = safeNumber(result.settings.craftReservePercent, 20, 100)
   result.settings.trainingQiFloorSeconds = safeNumber(result.settings.trainingQiFloorSeconds, 30, 300)
-  result.settings.mentorLimit = Math.floor(safeNumber(result.settings.mentorLimit, 20, 999))
   // 自动突破的目标上限与适用人选：非法值回默认（'sect'／'focus'），开关本身随布尔清单归一化。
   result.settings.autoBreakthroughCap = Number.isInteger(result.settings.autoBreakthroughCap) &&
     result.settings.autoBreakthroughCap >= 1 && result.settings.autoBreakthroughCap < REALMS.length

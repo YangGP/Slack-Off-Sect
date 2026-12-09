@@ -478,25 +478,28 @@ export const actions = {
     E.clearJobs(state, derived)
     afterAction('所有弟子回家歇着了', 'info')
   },
+  assignTalentJobsOnce() {
+    const changed = E.autoAssignTalentJobs(state, { manual: true })
+    if (changed) E.recompute(state, derived)
+    afterAction(changed ? `已按岗位专长调整 ${changed} 名弟子的分工` : '当前分工无需调整', 'info')
+  },
   assignDisciples(ids, roleId) {
     if (!E.assignDisciples(state, derived, ids, roleId)) return false
     afterAction('所选弟子的岗位已调整', 'good')
     return true
   },
-  breakthroughDisciples(ids) {
-    const result = E.breakthroughDisciples(state, derived, ids)
+  breakthroughDisciples(ids, respectReserve = false) {
+    const result = E.breakthroughDisciples(state, derived, ids, undefined, respectReserve)
     afterAction(`突破成功 ${result.success} 人，失败 ${result.failed} 人${result.reserved ? '；已保留宗门破境材料，停止' : result.insufficient ? '；材料不足，已停止' : ''}`, result.insufficient || result.reserved ? 'bad' : 'info')
     return result
   },
-  setMentored(ids, value) {
-    const limit = state.settings.mentorLimit ?? 20
-    const existing = new Set(state.disciples.members.map(member => member.id))
-    // 传功人数上限在开关时校验：统计本次真正需要开启的人数，与实际改动数对比即可识别「到上限被拦」。
-    const wanted = value === true ? ids.filter(id => existing.has(id) && state.disciples.members.find(member => member.id === id).mentored !== true).length : 0
-    const changed = E.setMentored(state, derived, ids, value)
-    if (changed) afterAction(value ? `已开始传功 ${changed} 人` : `已停止传功 ${changed} 人`, 'info')
-    if (value === true && changed < wanted) toast(`已达传功人数上限（${limit}），本次开启 ${changed} 人`, 'bad')
-    return changed
+  feedDisciples(ids, resource, amount) {
+    const result = E.feedDisciples(state, derived, ids, resource, amount)
+    if (result.applied) {
+      afterAction(`${result.applied} 名弟子服用${RESOURCE_MAP[resource].name} ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
+      saveNow()
+    } else toast(result.reason, 'bad')
+    return result
   },
   setDiscipleFocus(ids, value) {
     const changed = E.setDiscipleFocus(state, derived, ids, value)
@@ -909,18 +912,15 @@ export const actions = {
       saveNow()
       return true
     }
-    if (key === 'trainingQiFloorSeconds' || key === 'sectBreakthroughReserve' || key === 'mentorLimit') {
-      // 培养预算（需《传功授业》）：灵气底线影响传功门控，改动后立即重算；上限与材料保留只影响动作结算。
+    if (key === 'trainingQiFloorSeconds' || key === 'sectBreakthroughReserve') {
+      // 自动突破灵气底线与培养材料保留沿用旧档设置。
       if (!derived.discipleTrainingUnlocked) return false
       if (key === 'trainingQiFloorSeconds') {
         const seconds = Number.isFinite(Number(value)) ? Math.max(0, Math.min(300, Math.floor(Number(value)))) : 30
         state.settings.trainingQiFloorSeconds = seconds
         E.recompute(state, derived)
-      } else if (key === 'sectBreakthroughReserve') {
-        state.settings.sectBreakthroughReserve = value === true
       } else {
-        const limit = Number.isFinite(Number(value)) ? Math.max(0, Math.min(999, Math.floor(Number(value)))) : 20
-        state.settings.mentorLimit = limit
+        state.settings.sectBreakthroughReserve = value === true
       }
       saveNow()
       return true

@@ -8,7 +8,7 @@ import { REALMS, BREAKTHROUGH } from '@/data/realms'
 import { gameRandom } from '../context'
 import { CONFIG } from '@/data/config'
 import { isModuleEnabled } from '@/data/modules'
-import { ONE, ZERO, money, moneyEq, moneyLt, moneyMax, moneySubtract, moneySum } from '../decimal'
+import { ONE, ZERO, money, moneyAvailable, moneyEq, moneyLt, moneyMax, moneySubtract, moneySum } from '../decimal'
 import { SAMSARA, daoLevel, discipleSpeed, rememberDisciple, invitationCapacity } from '@/data/samsara'
 import { cultivationRate } from '@/data/disciples'
 
@@ -18,16 +18,18 @@ function trainingOrder(members) {
 }
 
 /** 自动分工属于动作结算，不能放在只读重算中；只改有岗位专长且未出征的弟子。 */
-export function autoAssignTalentJobs(state) {
-  if (!state.upgrades.talentAssignment || state.settings.autoTalentJobs === false) return 0
+export function autoAssignTalentJobs(state, { manual = false } = {}) {
+  if (!manual && (!state.upgrades.talentAssignment || state.settings.autoTalentJobs === false)) return 0
   const available = new Set(JOBS.filter(job => isJobUnlocked(state, job)).map(job => job.id))
   let changed = 0
   for (const member of state.disciples.members) {
     if (member.onMission) continue
     const entry = member.talents?.find(entry => TALENT_MAP[entry.id]?.category === 'job')
     const talent = TALENT_MAP[entry?.id]
-    if (!talent || !available.has(talent.jobId) || member.roleId === talent.jobId) continue
-    member.roleId = talent.jobId
+    if (talent ? !available.has(talent.jobId) : !manual) continue
+    const roleId = talent?.jobId ?? null
+    if (member.roleId === roleId) continue
+    member.roleId = roleId
     changed++
   }
   if (changed) recountDisciples(state.disciples)
@@ -141,26 +143,38 @@ function settleDiscipleBreakthrough(state, member, preview, random) {
   return false
 }
 
-/**
- * 手动突破（单人或批量）：批量逐人扣料，缺料或触宗门材料保留即停止、不超支；单人手动不受保留限制。
- * 首版只损失本境修为与材料，不引入个人死亡或永久停滞。
- */
-export function breakthroughDisciples(state, derived, ids, random = () => gameRandom(state)) {
+/** 按重点顺序推算逐人扣料，保留单人手动突破的例外。 */
+export function discipleBatchBreakthroughPreview(state, derived, ids, respectReserve = false) {
+  const selected = new Set(ids)
+  const reserve = derived.discipleTrainingUnlocked && (respectReserve || ids.length > 1) &&
+    state.settings?.sectBreakthroughReserve !== false ? realmCost(state, derived, state.realm + 1) || {} : {}
+  const budget = { resources: { ...state.resources } }
+  const result = { entries: [], cost: {}, skipped: 0, insufficient: false, reserved: 0, blockedBy: [] }
+  for (const member of trainingOrder(state.disciples.members)) {
+    if (!selected.has(member.id)) continue
+    const preview = discipleBreakthroughPreview(state, member)
+    if (!preview.ready) { result.skipped++; continue }
+    const costs = Object.entries(preview.cost)
+    result.blockedBy = costs.filter(([id, amount]) => !canAfford(budget, { [id]: amount })).map(([id]) => id)
+    if (result.blockedBy.length) { result.insufficient = true; break }
+    result.blockedBy = costs.filter(([id, amount]) => Object.hasOwn(reserve, id) &&
+      moneyLt(moneySubtract(budget.resources[id] ?? ZERO, amount), money(reserve[id]))).map(([id]) => id)
+    if (result.blockedBy.length) { result.reserved++; break }
+    result.entries.push({ member, preview })
+    for (const [id, amount] of costs) {
+      budget.resources[id] = moneyAvailable(budget.resources[id] ?? ZERO, amount)
+      result.cost[id] = (result.cost[id] ?? ZERO).plus(amount)
+    }
+  }
+  return result
+}
+
+/** 手动突破：缺料或触及材料保留时停止，失败扣材料和本境修为。 */
+export function breakthroughDisciples(state, derived, ids, random = () => gameRandom(state), respectReserve = false) {
   return withResourceAction(state, { type: 'breakthroughDisciples', id: null }, () => {
-    const selected = new Set(ids)
-    // 宗门破境材料保留：批量突破不得动用「当前宗门下一境破境材料」——扣完本次费用后，
-    // 共享资源仍须 ≥ 宗门下一境该项（只检查本次费用实际包含的资源，已低于保留量时不在本动作修复）。
-    // 单人手动突破不受限（玩家显式操作）；关闭开关后批量也不受限。
-    const reserve = derived.discipleTrainingUnlocked && ids.length > 1 && state.settings?.sectBreakthroughReserve !== false
-      ? realmCost(state, derived, state.realm + 1) || {} : {}
-    const result = { success: 0, failed: 0, skipped: 0, insufficient: false, reserved: 0 }
-    for (const member of trainingOrder(state.disciples.members)) {
-      if (!selected.has(member.id)) continue
-      const preview = discipleBreakthroughPreview(state, member)
-      if (!preview.ready) { result.skipped++; continue }
-      if (!preview.affordable) { result.insufficient = true; break }
-      if (Object.entries(reserve).some(([id, amount]) => Object.hasOwn(preview.cost, id) &&
-        moneyLt(moneySubtract(state.resources[id] ?? ZERO, preview.cost[id]), money(amount)))) { result.reserved++; break }
+    const { entries, skipped, insufficient, reserved } = discipleBatchBreakthroughPreview(state, derived, ids, respectReserve)
+    const result = { success: 0, failed: 0, skipped, insufficient, reserved }
+    for (const { member, preview } of entries) {
       if (settleDiscipleBreakthrough(state, member, preview, random)) result.success++
       else result.failed++
     }
@@ -228,18 +242,18 @@ export function advanceDiscipleGrowth(state, derived, seconds) {
         const required = cultivationRequired(member.realm)
         if (member.cooldown > 0) slice = Math.min(slice, member.cooldown)
         else if (member.cultivation < required) {
-          const rate = cultivationRate(member, derived.trainingActive && !member.onMission) * speed
+          const rate = cultivationRate(member) * speed
           if (rate > 0) slice = Math.min(slice, (required - member.cultivation) / rate)
         }
       }
     }
     // 避免浮点误差产生零长步；修满后通过同一结算入口校验全部保留量。
     slice = Math.max(Math.min(remaining, slice), Math.min(remaining, 1e-6))
-    for (const member of state.disciples.members) cultivateDisciple(member, slice, derived.trainingActive && !member.onMission, speed, loyaltySpeed)
+    for (const member of state.disciples.members) cultivateDisciple(member, slice, speed, loyaltySpeed)
     remaining -= slice
     if (auto) autoBreakthroughStep(state, derived)
   }
-  if (remaining > 0) for (const member of state.disciples.members) cultivateDisciple(member, remaining, derived.trainingActive && !member.onMission, speed, loyaltySpeed)
+  if (remaining > 0) for (const member of state.disciples.members) cultivateDisciple(member, remaining, speed, loyaltySpeed)
   if ((state.invitations ?? 3) < invitationCapacity(state)) {
     state.invitationTimer = (state.invitationTimer || 0) + seconds
     const gained = Math.floor(state.invitationTimer / SAMSARA.invitationSeconds)
@@ -278,7 +292,7 @@ export function recruitArrivals(state, derived, dt, { silent = false } = {}) {
   for (let i = 1; i <= arrived; i++) {
     const realm = rollRecruitRealm(state.disciples, RECRUIT_TIER_MAP.small, state.realm, daoLevel(state, 'recruitment'))
     const member = newDisciple(state.disciples, null, { realm, includeHunting: isModuleEnabled(state, 'hunting') })
-    cultivateDisciple(member, Math.min(dt, timer - i * interval), false, discipleSpeed(state), 1 + daoLevel(state, 'loyalty') * 0.25)
+    cultivateDisciple(member, Math.min(dt, timer - i * interval), discipleSpeed(state), 1 + daoLevel(state, 'loyalty') * 0.25)
     state.disciples.members.push(member)
   }
   if (arrived > 0) {
@@ -375,28 +389,6 @@ export function applyDiscipleAid(state, derived, ids) {
     return result
 
   })
-}
-
-/**
- * 开关传功：只记录在个体上，速率与灵气开销在重算时按境界结算。
- * 人数上限在开关时校验（setMentored 是唯一开启入口）：达上限后本次及后续开启被拒绝，
- * 批量操作到上限即停；人数仅因逐出／流失减少，不自动补位、不擅自改动玩家分配。
- */
-export function setMentored(state, derived, ids, value) {
-  const selected = new Set(ids)
-  const on = value === true
-  const limit = Number.isFinite(state.settings?.mentorLimit) ? Math.max(0, state.settings.mentorLimit) : 20
-  let current = state.disciples.members.reduce((sum, member) => sum + (member.mentored === true ? 1 : 0), 0)
-  let changed = 0
-  for (const member of trainingOrder(state.disciples.members)) {
-    if (!selected.has(member.id) || (member.mentored === true) === on) continue
-    if (on && current >= limit) break
-    member.mentored = on
-    changed++
-    if (on) current++
-  }
-  recompute(state, derived)
-  return changed
 }
 
 /**

@@ -18,6 +18,7 @@ import ResourcePanel from './components/ResourcePanel.vue'
 import TabNav from './components/TabNav.vue'
 import SectPanel from './components/SectPanel.vue'
 import DisciplePanel from './components/DisciplePanel.vue'
+import JobPanel from './components/JobPanel.vue'
 import CultivationPanel from './components/CultivationPanel.vue'
 import SkillPanel from './components/SkillPanel.vue'
 import TreasurePanel from './components/TreasurePanel.vue'
@@ -44,6 +45,7 @@ import HoverTip from './components/HoverTip.vue'
 const corePanels = {
   sect: SectPanel,
   disciples: DisciplePanel,
+  jobs: JobPanel,
   cultivation: CultivationPanel,
   skills: SkillPanel,
   treasures: TreasurePanel,

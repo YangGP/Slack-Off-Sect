@@ -4,11 +4,11 @@ import { CALENDAR, DAYS_PER_YEAR } from './calendar'
 import { birthTalents, talentRandom, normalizeTalents, talentBonus } from './talents'
 import { CONFIG } from './config'
 import { ZERO, money, moneyNonNegative } from '../game/decimal.js'
-import { SAMSARA, daoLevel } from './samsara.js'
+import { SAMSARA } from './samsara.js'
 
 export const DISCIPLE_GROWTH = {
   rate: 1,
-  // 分段目标3/27/105/230天：三灵根、无传功、仅宗门及时开放下一境。
+  // 分段目标3/27/105/230天：三灵根、自然修炼、仅宗门及时开放下一境。
   // 先反推重修期望，再用固定种子0xdecafbad的一万组几何失败样本校准分段中位。
   // 资源等待、额外宗门指导与整局节奏另测，不是固定倒计时。
   hours: [1, 3, 8, 16, 24, 36, 48, 72, 96, 120].map((weight, index, old) => {
@@ -24,11 +24,14 @@ export const DISCIPLE_GROWTH = {
   cooldown: 60,
 }
 
-/**
- * 手动培养：传功（持续灵气加速本人修炼）与个人护道（预付材料加成下一次突破）。
- * 效果与费用均为试调值，规则见 docs/DISCIPLE-PROGRESSION.md §2.1。
- */
-export const DISCIPLE_TRAINING = { speed: 0.75, qiPerSecond: 0.4 }
+/** 每份修炼物品的基础修为；内丹沿用旧值，丹药药效为待校准的固定值。 */
+export const CULTIVATION_ITEMS = [
+  { id: 'pill', cultivation: 300 },
+  { id: 'condensePill', cultivation: 7200 },
+  { id: 'nineTurnPill', cultivation: 86400 },
+  { id: 'innerCore', cultivation: 1800 },
+  { id: 'spiritCore', cultivation: 43200 },
+]
 
 /** 个人护道：按突破目标境界配置，下标即目标境界；材料与加成为试调值。 */
 export const DISCIPLE_AIDS = [
@@ -157,27 +160,12 @@ function recruitRandom(data) {
   return data.recruitSeed / 4294967296
 }
 
-/** 传功加速：本人受传功、本境未修满，且整批传功处于供给中时生效。 */
-export function trainingBonus(member, trainingActive = false) {
-  if (!trainingActive || !member.mentored || member.onMission) return 0
-  if ((member.cultivation || 0) >= cultivationRequired(member.realm)) return 0
-  return DISCIPLE_TRAINING.speed
-}
-
-/** 传功每秒灵气：按弟子有效境界递增；未受传功或本境已修满不收费。金额为 Decimal。 */
-export function discipleTrainingCost(member, sectRealm, state = null) {
-  if (member.onMission) return ZERO
-  if (!member.mentored) return ZERO
-  if ((member.cultivation || 0) >= cultivationRequired(member.realm)) return ZERO
-  return money(DISCIPLE_TRAINING.qiPerSecond).times(discipleFactor(member, sectRealm)).times(state ? 1 - 0.04 * daoLevel(state, 'efficientMentoring') : 1)
-}
-
-export function cultivationRate(member, trainingActive = false) {
+export function cultivationRate(member) {
   return DISCIPLE_GROWTH.rate * (SPIRITUAL_ROOT_MAP[member.spiritualRoot]?.rate ?? 1)
-    * (1 + talentBonus(member, 'cultivation')) * (1 + trainingBonus(member, trainingActive))
+    * (1 + talentBonus(member, 'cultivation'))
 }
 
-export function sortDisciples(members, order, trainingActive = false) {
+export function sortDisciples(members, order) {
   return [...members].sort((a, b) => {
     // 重点名单置顶：先按重点分组，组内沿用现有排序，最后按记录顺序保证可复现。
     const focusFirst = (b.focus === true ? 1 : 0) - (a.focus === true ? 1 : 0)
@@ -186,7 +174,7 @@ export function sortDisciples(members, order, trainingActive = false) {
       const progress = member => cultivationRequired(member.realm) > 0 ? member.cultivation / cultivationRequired(member.realm) : 1
       return progress(b) - progress(a) || a.id - b.id
     }
-    if (order === 'rate') return cultivationRate(b, trainingActive) - cultivationRate(a, trainingActive) || a.id - b.id
+    if (order === 'rate') return cultivationRate(b) - cultivationRate(a) || a.id - b.id
     return a.id - b.id
   })
 }
@@ -212,7 +200,7 @@ export function newDisciple(data, spiritualRoot = null, { legacy = false, realm 
   const names = ['清禾', '云舟', '知秋', '明尘', '望舒', '青岚', '怀瑾', '听雨', '景行', '若水', '星河', '长宁', '松雪']
   return { id, name: surnames[(id * 7) % surnames.length] + names[(id * 11) % names.length],
     realm: clampRealm(realm | 0), cultivation: 0, roleId: null, cooldown: 0,
-    residenceSeconds: 0, totalQiConsumed: ZERO, mentored: false, aidBonus: 0, focus: false,
+    residenceSeconds: 0, totalQiConsumed: ZERO, aidBonus: 0, focus: false,
     lifetimeCultivation: 0, loyalty: legacy ? 1 : realm > 0 ? Math.max(0.15, 0.6 - realm * 0.04) : 0.7,
     injury: 0, finalReady: false, collectiveAscended: false,
     spiritualRoot: spiritualRoot || rollSpiritualRoot(() => rootRandom(data)),
@@ -269,7 +257,6 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
         // 个人口粮累计是金额：损坏值回退 0，按 Decimal 归一化，不再截断到 MAX_SAFE_INTEGER。
         totalQiConsumed: moneyNonNegative(member.totalQiConsumed, ZERO),
         spiritualRoot: Object.hasOwn(SPIRITUAL_ROOT_MAP, member.spiritualRoot) ? member.spiritualRoot : 'triple',
-        mentored: member.mentored === true,
         aidBonus: Number.isFinite(member.aidBonus) ? Math.max(0, Math.min(0.2, member.aidBonus)) : 0,
         focus: member.focus === true,
         lifetimeCultivation: legacyGrowth ? legacyLifetime : Number.isFinite(member.lifetimeCultivation) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, member.lifetimeCultivation)) : 0,
@@ -293,13 +280,13 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
   data.peak = Math.max(Number.isSafeInteger(data.peak) ? Math.min(100000, Math.max(0, data.peak)) : 0, data.members.length)
 }
 
-export function cultivateDisciple(member, seconds, trainingActive = false, speed = 1, loyaltySpeed = 1) {
+export function cultivateDisciple(member, seconds, speed = 1, loyaltySpeed = 1) {
   member.residenceSeconds = Math.min(Number.MAX_SAFE_INTEGER, (member.residenceSeconds || 0) + seconds)
   member.cooldown = Math.max(0, member.cooldown - seconds)
   member.injury = Math.max(0, (member.injury || 0) - seconds)
   member.loyalty = Math.min(1, (member.loyalty ?? 1) + seconds * loyaltySpeed / (SAMSARA.loyaltyDays * 86400 * (1 + member.realm * 0.2)))
   const before = member.cultivation || 0
-  member.cultivation = Math.min(cultivationRequired(member.realm), before + seconds * cultivationRate(member, trainingActive) * speed)
+  member.cultivation = Math.min(cultivationRequired(member.realm), before + seconds * cultivationRate(member) * speed)
   member.lifetimeCultivation = Math.min(Number.MAX_SAFE_INTEGER, (member.lifetimeCultivation || 0) + Math.max(0, member.cultivation - before))
 }
 

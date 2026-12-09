@@ -12,6 +12,7 @@ import { HUNT_FIELDS } from '@/modules/hunting/data'
 const CORE_TABS = [
   { id: 'sect', name: '宗门' },
   { id: 'realm', name: '境界' },
+  { id: 'jobs', name: '岗位' },
   { id: 'disciples', name: '弟子' },
   { id: 'cultivation', name: '修真' },
   { id: 'skills', name: '技艺' },
@@ -26,7 +27,7 @@ const CORE_TABS = [
 ]
 
 const badges = computed(() => ({
-  disciples: idleDisciples(state),
+  jobs: idleDisciples(state),
   cultivation: view.researchableCultivation.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,
   skills: view.researchableSkills.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,
   treasures: view.researchableTreasures.value.filter((id) => canAfford(state, UPGRADE_MAP[id].cost)).length,

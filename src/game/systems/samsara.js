@@ -2,12 +2,12 @@ import { planWorlds, finishWorldPlan, worldSegment } from './worldRules'
 import { WORLD_FACILITY_MAP } from '@/data/worldFacilities'
 import { SAMSARA, DAO_PERK_MAP, WORLD_MAP, FINAL_PREPARATION_COST, loyaltyCost, daoLevel, daoReward, rememberDisciple } from '@/data/samsara'
 import { karmaShopBonuses } from './karmaShop'
-import { cultivationRequired, newDisciple, recountDisciples } from '@/data/disciples'
+import { CULTIVATION_ITEMS, cultivationRequired, newDisciple, recountDisciples } from '@/data/disciples'
 import { JOBS } from '@/data/jobs'
-import { ZERO, money } from '../decimal'
+import { ZERO, money, moneyMax } from '../decimal'
 import { gameRandom } from '../context'
 import { setResourceValue, withResourceAction } from '../resourceObservation'
-import { addResource, canAfford, payCost, pushLog, checkNeeds } from './core'
+import { addResource, canAfford, payCost, pushLog, checkNeeds, realmCost } from './core'
 import { recompute } from './economy'
 import { resetForRebirth } from '../state'
 import { settleKarma } from './progression'
@@ -56,16 +56,69 @@ export function cultivateLoyalty(state, derived, id) {
   recompute(state, derived)
   return true
 }
+/** 预览和实付共用分配计划；数量为有界整数，库存、保留和支付均在金额域计算。 */
+export function discipleCultivationPreview(state, derived, ids, resource = 'pill', amount = 1) {
+  const result = { resource, value: 0, quantity: 0, applied: 0, gain: 0, allocations: [], reserve: ZERO, limited: false, reason: '' }
+  const item = CULTIVATION_ITEMS.find(item => item.id === resource)
+  if (!item || !Array.isArray(ids) || (amount !== 'fill' && (!Number.isSafeInteger(amount) || amount <= 0))) {
+    result.reason = '无效的物品或数量'
+    return result
+  }
+  if (!derived.discipleTrainingUnlocked && !['innerCore', 'spiritCore'].includes(resource)) {
+    result.reason = '需先参悟《丹道育养》'
+    return result
+  }
+  result.value = item.cultivation * (1 + 0.05 * daoLevel(state, 'pillAssimilation'))
+    * (1 + 0.04 * daoLevel(state, 'efficientMentoring'))
+  if (derived.discipleTrainingUnlocked && state.settings.sectBreakthroughReserve !== false) {
+    result.reserve = money(realmCost(state, derived, state.realm + 1)?.[resource])
+  }
+  let available = moneyMax(ZERO, money(state.resources[resource]).minus(result.reserve)).floor()
+  const selected = new Set(ids)
+  const candidates = state.disciples.members.filter(member => selected.has(member.id))
+    .sort((a, b) => Number(b.focus === true) - Number(a.focus === true) || a.id - b.id)
+  for (const member of candidates) {
+    const remaining = cultivationRequired(member.realm) - member.cultivation
+    if (member.realm > state.realm || remaining <= 0) continue
+    const needed = Math.ceil(remaining / result.value)
+    const wanted = amount === 'fill' ? needed : Math.min(amount, needed)
+    // 先按本境缺口夹取，巨额库存不会转成 Number；只转换有界的实际颗数。
+    const quantity = Math.min(wanted, available.gte(wanted) ? wanted : available.toNumber())
+    if (quantity < wanted) result.limited = true
+    if (!quantity) continue
+    const gain = Math.min(remaining, quantity * result.value)
+    result.allocations.push({ id: member.id, quantity, gain })
+    result.quantity += quantity
+    result.gain += gain
+    available = available.minus(quantity)
+  }
+  result.applied = result.allocations.length
+  if (!result.applied) result.reason = result.limited
+    ? result.reserve.gt(0) ? '可用物品不足，已保留宗门破境材料' : '物品不足'
+    : '弟子已修满、超过宗门境界或未选择可培养弟子'
+  return result
+}
+
+export function feedDisciples(state, derived, ids, resource = 'pill', amount = 1) {
+  return withResourceAction(state, { type: 'feedDisciples', id: resource }, () => {
+    const plan = discipleCultivationPreview(state, derived, ids, resource, amount)
+    if (!plan.applied) return plan
+    payCost(state, { [resource]: money(plan.quantity) })
+    const members = new Map(state.disciples.members.map(member => [member.id, member]))
+    for (const entry of plan.allocations) {
+      const member = members.get(entry.id)
+      const before = member.cultivation
+      member.cultivation = Math.min(cultivationRequired(member.realm), before + entry.gain)
+      member.lifetimeCultivation = Math.min(Number.MAX_SAFE_INTEGER, (member.lifetimeCultivation || 0) + member.cultivation - before)
+    }
+    recompute(state, derived)
+    return plan
+  })
+}
+
+/** 保留旧的单人内丹调用入口，实付统一走服丹规则。 */
 export function useCultivationItem(state, derived, id, resource = 'innerCore') {
-  const member = state.disciples.members.find(m => m.id === id)
-  const value = resource === 'innerCore' ? 1800 : resource === 'spiritCore' ? 43200 : 0
-  if (!member || !value || member.realm > state.realm || member.cultivation >= cultivationRequired(member.realm) || !canAfford(state, { [resource]: 1 })) return false
-  const gain = Math.min(value * (1 + 0.05 * daoLevel(state, 'pillAssimilation')), cultivationRequired(member.realm) - member.cultivation)
-  payCost(state, { [resource]: 1 })
-  member.cultivation += gain
-  member.lifetimeCultivation = Math.min(Number.MAX_SAFE_INTEGER, (member.lifetimeCultivation || 0) + gain)
-  recompute(state, derived)
-  return true
+  return feedDisciples(state, derived, [id], resource, 1).applied > 0
 }
 
 export function worldUnlocked(state, id) {

@@ -1,5 +1,8 @@
 /** Unified balance entry: the pacing simulator and persisted resource ledger are authoritative. */
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { parseCheckpoint } from './lib/measurement-state.mjs'
+import { money } from '../src/game/decimal.js'
 import { join } from 'node:path'
 import { measurePacing, pacingOptions, configurePacingResume } from './lib/pacing-scenario.mjs'
 import { loadMeasurementCheckpoint } from './lib/resource-recorder.mjs'
@@ -20,7 +23,10 @@ All pacing options are supported; recording is mandatory. Outputs: .resource-rec
 Resume the same compiled bundle without rebuilding or changing sources.`)
 } else {
   const resumeArgs = args.filter(arg => arg.startsWith('--resume='))
-  let resume = null, options
+  const deriveArg = args.find(arg => arg.startsWith('--derive-from='))
+  if (deriveArg && resumeArgs.length) throw Error('Derive and resume are exclusive')
+  const parseArgs = args.filter(arg => !arg.startsWith('--derive-from='))
+  let resume = null, options, derivedMeta = null
   if (resumeArgs.length) {
     if (resumeArgs.length !== 1) {
       throw Error('Resume accepts only one checkpoint')
@@ -32,7 +38,7 @@ Resume the same compiled bundle without rebuilding or changing sources.`)
   } else {
     const positional = [], forwarded = [], seen = new Set()
     let mode = 'ascend'
-    for (const arg of args) {
+    for (const arg of parseArgs) {
       if (!arg.startsWith('--')) { positional.push(arg); continue }
       const match = /^--([a-z-]+)=(.+)$/.exec(arg)
       if (!match) throw Error(`Invalid argument: ${arg}`)
@@ -55,10 +61,33 @@ Resume the same compiled bundle without rebuilding or changing sources.`)
     if (mode === 'ascend' && options.stopAfterReincarnation) throw Error('Use --mode=reincarnate to stop at reincarnation')
     if (mode === 'reincarnate' && !options.stopAfterReincarnation) throw Error('Reincarnation mode must stop after settlement')
   }
+  if (deriveArg) {
+    const parentPath = deriveArg.slice('--derive-from='.length)
+    const envelope = JSON.parse(readFileSync(parentPath, 'utf8'))
+    const parentSha = createHash('sha256').update(JSON.stringify(envelope.payload)).digest('hex')
+    if (parentSha !== envelope.sha256) throw Error('Derive parent checksum mismatch')
+    const parent = parseCheckpoint(JSON.stringify(envelope.payload))
+    if (!parent?.simulator?.state) throw Error('Derive parent has no simulator state')
+    const ps = parent.simulator
+    const sim = { ...ps, terminal: false, wallSpent: 0, wallBudgetChanges: [],
+      elapsed: 0, lifeStart: 0, nextCheckpoint: 21600, checkpointRealm: ps.state.realm,
+      lastAttempt: -1, previousObservation: null, previousTraceKey: null, nextDecisionAt: 0,
+      firstReach: {}, firstReadiness: {}, attempts: [], ascensions: [], reincarnations: [], deaths: [],
+      checkpoints: [], trace: [], exposure: {}, firstFacilities: {}, firstOutput: {},
+      faithActions: [], lastResourceReady: {}, continuousReady: {},
+      decisionSummary: { reserveCounts: {}, researchSpending: {}, buildingSpending: {}, breakthroughSpending: {}, buildingsBought: {}, particleInvestments: [], immortalInvestments: [] },
+      firstAcquired: { upgrades: {}, buildings: {} }, storageMilestones: {},
+      adviceActions: [], shopActions: [], adviceSignature: null, adviceRecipeKey: null,
+      firstDaoHeart: null, spentFaith: money(0), spentVow: money(0), spentDaoHeart: money(0) }
+    resume = { simulator: sim, options, budgetChange: null }
+    derivedMeta = { parentRunId: parent.runId, parentCheckpoint: parentPath, parentSha256: parentSha,
+      parentElapsed: ps.elapsed, parentLife: ps.life, parentKarma: ps.state.karma, parentDao: ps.state.dao,
+      parentAscensions: ps.state.stats?.ascensions || 0 }
+  }
   const result = measurePacing(options, entry => {
     const { snapshot, ...progress } = entry
     console.error(JSON.stringify({ progress }))
-  }, { resume })
+  }, { resume, derived: derivedMeta })
   const dir = result.recording.dir
   const resultPath = join(dir, 'result.json')
   writeFileSync(resultPath, JSON.stringify(result, null, 2))

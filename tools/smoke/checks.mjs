@@ -58,6 +58,7 @@ export const smokeChecks = [
   hunting.treasureHuntRegression,
   hunting.legacyMissionRegression,
   hunting.pinnedTeamRegression,
+  extensions.discipleCultivationRegression,
   extensions.discipleBudgetRegression,
   extensions.discipleFocusRegression,
   diplomacy.diplomacyTrade,

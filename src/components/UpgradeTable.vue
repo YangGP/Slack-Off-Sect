@@ -315,7 +315,7 @@ function kindName(meta) {
 
       <details class="fold" v-if="capacityLocked.length">
         <summary>需扩充灵机上限（{{ capacityLocked.length }} 条）</summary>
-        <div class="small dim">扩建藏经阁、讲经堂、观星台等设施，或参悟灵机仓容技艺。</div>
+        <div class="small dim">扩建藏经阁、典籍库、讲经堂等设施，或参悟灵机仓容技艺。</div>
         <table class="grid">
           <tbody>
             <tr v-for="item in capacityLocked" :key="item.id">

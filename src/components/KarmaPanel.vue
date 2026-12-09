@@ -20,7 +20,7 @@ const totalSpent = computed(() => money(state.karmaProgression?.totalSpent ?? ZE
 const rebirths = computed(() => rebirthCount(state))
 const daoRows = computed(() => DAO_PERKS.map(meta => ({ meta, cost: daoPerkCost(state, meta.id), level: daoLevel(state, meta.id) })))
 const perkGroup = id => ({ constructionLineage: '建设', artisanLegacy: '加工', powerCalibration: '供能', worldMaterialThrift: '小界', refinementInsight: '祭炼', archiveWorkflow: '知识' }[id] || '轮回与重建')
-const daoGroup = id => ({ measuredNurture: '供养', efficientMentoring: '传功', pillAssimilation: '资源培养', peacefulRecovery: '猎场', invitationReserve: '招募', personalAidThrift: '个人护道' }[id] || (id.startsWith('hunt') ? '猎场资格' : '成长'))
+const daoGroup = id => ({ measuredNurture: '供养', efficientMentoring: '服丹培养', pillAssimilation: '服丹培养', peacefulRecovery: '猎场', invitationReserve: '招募', personalAidThrift: '个人护道' }[id] || (id.startsWith('hunt') ? '猎场资格' : '成长'))
 /** 当前生效的修持效果汇总（只看等级，与余额无关）。 */
 const bonuses = computed(() => karmaShopBonuses(state))
 /** 头部乘区读派生层：宿慧/因果田等已在 recompute 里并入。 */

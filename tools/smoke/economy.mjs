@@ -174,7 +174,7 @@ export function incomeBreakdown({ ok, close, section }) {
           (b) => b.effects?.storage?.[res] || (b.effects?.storageAll && b.id !== 'warehouse'),
         ).map((b) => b.name)
       ok('灵气上限另有来源（谷仓 / 茅屋 / 木屋）', capSource('qi').includes('谷仓') && capSource('qi').includes('茅屋'), capSource('qi').join('、'))
-      ok('灵机上限归典籍库 / 讲经堂 / 观星台', ['典籍库', '讲经堂', '观星台'].every((n) => capSource('insight').includes(n)), capSource('insight').join('、'))
+      ok('灵机上限由藏经阁、典籍库、讲经堂与观星台等提供', ['藏经阁', '典籍库', '讲经堂', '观星台'].every((n) => capSource('insight').includes(n)), capSource('insight').join('、'))
       ok('丹药、符箓、法器无需专属仓容', ['pill', 'talisman', 'artifact'].every(id => !Number.isFinite(E.RESOURCE_MAP[id].baseMax)))
       ok('香火上限归山门 / 香火鼎', capSource('faith').includes('山门') && capSource('faith').includes('香火鼎'), capSource('faith').join('、'))
       // 生效检查：建 1 座库房，基础物资的上限按表抬高，其它资源一律不动

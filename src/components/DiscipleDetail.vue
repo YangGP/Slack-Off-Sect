@@ -1,0 +1,92 @@
+<script setup>
+import { computed } from 'vue'
+import { state, derived, actions } from '@/game/store'
+import { JOBS } from '@/data/jobs'
+import { REALMS } from '@/data/realms'
+import { TALENT_TIER_MAP } from '@/data/talents'
+import { RESOURCE_MAP } from '@/data/resources'
+import { loyaltyCost, FINAL_PREPARATION_COST } from '@/data/samsara'
+import { canAfford } from '@/game/engine'
+import { costLabel } from '@/game/pricing'
+import { fmt, fmtCost, fmtRate, fmtTime } from '@/game/format'
+import { money } from '@/game/decimal'
+import StableSelect from './StableSelect.vue'
+import DiscipleCultivation from './DiscipleCultivation.vue'
+
+const props = defineProps({ member: { type: Object, required: true }, roles: { type: Array, required: true } })
+defineEmits(['dismiss'])
+const loyalty = computed(() => loyaltyCost(props.member))
+const progress = computed(() => props.member.preview.required
+  ? Math.min(1, props.member.cultivation / props.member.preview.required) : 0)
+const costText = cost => Object.entries(cost).map(([id, amount]) => `${RESOURCE_MAP[id].name} ${costLabel(state, derived, id, amount)}`).join('；')
+</script>
+
+<template>
+  <aside class="disciple-detail" aria-label="弟子个人详情" tabindex="-1">
+    <div class="detail-heading"><strong>{{ member.name }}</strong><span v-if="member.focus" class="good small">重点弟子</span></div>
+    <p class="small dim">#{{ member.id }} · {{ REALMS[member.realm].name }} · {{ member.root?.name || '三灵根' }}</p>
+    <section class="detail-section">
+      <strong class="small">分工与天赋</strong>
+      <StableSelect :key="member.id" :model-value="member.roleId || 'idle'" label="当前弟子岗位" :options="roles" :disabled="!!member.onMission" @update:model-value="actions.assignDisciples([member.id], $event === 'idle' ? null : $event)" />
+      <p v-if="member.onMission" class="small dim">世界驻守中，暂不能改派岗位。</p>
+      <p class="small dim">岗位系数 ×{{ member.jobFactor.toFixed(2) }} · 口粮 {{ fmtRate(money(member.upkeep).negated()) }}</p>
+      <p v-if="member.realm > state.realm" class="small dim">个人境界保留，岗位与口粮暂按宗门境界计算。</p>
+      <p v-if="!member.talentRows.length" class="small dim">无天赋</p>
+      <div v-for="talent in member.talentRows" :key="talent.id" class="small">
+        <span>{{ talent.name }} · {{ TALENT_TIER_MAP[talent.tier]?.name }}级 Lv.{{ talent.level }}</span>
+        <p class="dim">{{ talent.description }}</p>
+        <p v-if="talent.jobId && talent.jobId !== member.roleId" class="bad">当前岗位未生效 · 适合{{ JOBS.find(job => job.id === talent.jobId)?.name }}</p>
+      </div>
+    </section>
+    <section class="detail-section">
+      <strong class="small">修炼与突破</strong>
+      <p>{{ member.preview.ready && !member.preview.affordable ? '突破缺料' : member.preview.status }}</p>
+      <template v-if="member.preview.required">
+        <progress class="detail-progress" :value="progress" max="1" aria-label="本境修炼进度" />
+        <p class="small dim">修为 {{ fmt(member.cultivation) }} / {{ fmt(member.preview.required) }} · {{ Math.floor(progress * 100) }}% · {{ fmt(member.rate) }}/秒</p>
+      </template>
+      <p v-if="member.cooldown > 0" class="small dim">调息剩余 {{ fmtTime(member.cooldown) }}</p>
+      <p v-else-if="member.preview.status === '修炼中' && member.rate > 0" class="small dim">预计 {{ fmtTime((member.preview.required - member.cultivation) / member.rate) }} 后修满本境</p>
+      <template v-if="member.realm < REALMS.length - 1">
+        <p class="small">突破至{{ REALMS[member.preview.target].name }} · 成功率 {{ fmt(member.preview.chance * 100) }}%</p>
+        <p class="small dim">{{ costText(member.preview.cost) }}</p>
+        <div class="member-actions">
+          <button class="btn" :disabled="!member.preview.ready || !member.preview.affordable" @click="actions.breakthroughDisciples([member.id])">突破</button>
+          <button v-if="derived.discipleTrainingUnlocked" class="btn" :disabled="member.aid.pending || !member.aid.affordable" @click="actions.applyDiscipleAid([member.id])">{{ member.aid.pending ? '已护道' : '个人护道' }}</button>
+        </div>
+        <p v-if="derived.discipleTrainingUnlocked" class="small dim">护道：{{ costText(member.aid.cost) }} · 成功率 +{{ fmt(member.aid.bonus * 100) }} 个百分点，作用于下一次突破。</p>
+        <p class="small dim">失败扣料、损失20%本境修为，并调息60秒。</p>
+      </template>
+    </section>
+    <section class="detail-section"><DiscipleCultivation :ids="[member.id]" /></section>
+    <section class="detail-section">
+      <strong class="small">培养与记录</strong>
+      <p class="small">同心 {{ Math.round((member.loyalty ?? 1) * 100) }}%<span v-if="member.injury > 0"> · 伤后恢复 {{ fmtTime(member.injury) }}</span></p>
+      <div class="member-actions">
+        <button class="btn" :aria-pressed="member.focus" @click="actions.setDiscipleFocus([member.id], !member.focus)">{{ member.focus ? '取消重点' : '标为重点' }}</button>
+        <button class="btn" :disabled="member.loyalty >= 1 || !canAfford(state, loyalty)" @click="actions.samsara('cultivateLoyalty', member.id)">同心培养</button>
+        <button v-if="member.realm >= 10" class="btn" :disabled="member.finalReady || !canAfford(state, FINAL_PREPARATION_COST)" @click="actions.samsara('finalPreparation', member.id)">{{ member.finalReady ? '终极准备就绪' : '终极准备' }}</button>
+      </div>
+      <p v-if="member.loyalty < 1" class="small dim">同心培养：{{ costText(loyalty) }}</p>
+      <p v-if="member.realm >= 10" class="small dim">终极准备：{{ costText(FINAL_PREPARATION_COST) }}</p>
+      <p class="small dim">已在宗门 {{ fmtTime(member.residenceSeconds) }}（满 {{ member.residenceYears }} 年） · 入宗后累计修为 {{ fmt(member.lifetimeCultivation || 0) }}</p>
+      <p class="small dim">累计灵气消耗 {{ fmt(member.totalQiConsumed) }} · 每年基础口粮 {{ fmt(member.annualBaseUpkeep) }}</p>
+      <details>
+        <summary class="small dim">逐出师门</summary>
+        <p class="small dim">费用按当前每年基础口粮 ×（已满年数＋1）计算，移除个人成长与岗位。</p>
+        <button class="btn danger" :disabled="state.challenge.active || member.onMission || !member.dismissalAffordable" @click="$emit('dismiss', [member.id])">逐出 · 灵气 {{ fmtCost(member.dismissalCost) }}</button>
+      </details>
+    </section>
+  </aside>
+</template>
+
+<style scoped>
+.disciple-detail { min-width: 0; padding: 14px; border: 1px solid var(--line-soft); background: var(--bg); overflow-wrap: anywhere; }
+.detail-heading, .member-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.disciple-detail p { margin: 0; }
+.detail-section { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.detail-section select { min-width: 0; max-width: 100%; margin: 0; }
+.detail-progress { width: 100%; accent-color: var(--accent); }
+.member-actions .btn { margin: 0; }
+summary { cursor: pointer; }
+</style>

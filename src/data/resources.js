@@ -214,7 +214,7 @@ const CORE_RESOURCES = [
     color: '#ffb46b',
     baseMax: 50,
     storageWeight: 0.1,
-    desc: '服之安神定气，助弟子破境。',
+    desc: '服之安神定气，助弟子破境；参悟丹道育养后可直接服用补入修为。',
   },
   {
     // 二级丹：补 pill 与 nineTurnPill 之间的断层（见 docs/CRAFT-PROGRESSION.md#材料研究与兼容）。
@@ -234,7 +234,7 @@ const CORE_RESOURCES = [
     color: '#ffb347',
     baseMax: 10,
     storageWeight: 0.01,
-    desc: '九转九炼，一炉只出数枚，是压箱底的救命物。',
+    desc: '九转九炼，一炉只出数枚，可作高阶破境材料，也可直接服用补入大量修为。',
   },
   {
     id: 'talisman',

@@ -69,7 +69,8 @@ try {
 
   const TABS = [
     ['sect', '可建造'],
-    ['disciples', '职位分配'],
+    ['jobs', '岗位分工'],
+    ['disciples', '弟子名册'],
     ['cultivation', '修真'],
     ['skills', '技艺'],
     ['treasures', 'data-upgrade-kind="treasure"'],

@@ -13,7 +13,7 @@ import { MONEY_INFINITY, ONE, ZERO, money, moneyMax, moneyMin, moneySum, moneyTo
 import { PROCESSING_STATIONS } from '@/data/industry'
 import { CRAFTS } from '@/data/crafts'
 import { computeAutoCraftDrain } from './craftingRules'
-import { discipleFactor, discipleTrainingCost } from '@/data/disciples'
+import { discipleFactor } from '@/data/disciples'
 import { loyaltyEfficiency, daoLevel } from '@/data/samsara'
 import { planWorlds, finishWorldPlan, attachWorldPlan, worldSegment } from './worldRules'
 import { talentBonus } from '@/data/talents'
@@ -646,29 +646,9 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     expense[res] = moneySum(expenseList[res].map(item => item.value))
   }
   for (const res in maint) if (expense[res] === undefined) expense[res] = maint[res].negated()
-  // 传功：按弟子有效境界的持续灵气开销；修为已满不收费，灵气不足（口粮与维护优先）整批暂停、不欠账。
-  let trainingCost = ZERO
-  {
-    let raw = ZERO
-    let count = 0
-    for (const member of state.disciples.members) {
-      const cost = discipleTrainingCost(member, state.realm, state)
-      if (money(cost).gt(0)) { raw = raw.plus(cost); count++ }
-    }
-    // 可用灵气按本段时长折算；金额精确比较，不再用相对容差放行「差一点点」的支付。
-    // 灵气底线：预留 upkeep × trainingQiFloorSeconds 的口粮库存，传功不得击穿（0 关闭，设置见 docs/DISCIPLE-PROGRESSION.md §2.2.2）。
-    const qiFloor = money(upkeep).times(state.settings?.trainingQiFloorSeconds || 0)
-    const available = moneyMax(ZERO, (state.resources.qi ?? ZERO).div(seconds)
-      .plus(rates.qi ?? ZERO).plus(expense.qi ?? ZERO))
-    if (acc.discipleTrainingUnlocked && raw.gt(0) && available.gte(raw.plus(qiFloor.div(seconds)))) {
-      trainingCost = raw
-      if (!expenseList.qi) expenseList.qi = []
-      expenseList.qi.push({ kind: 'upkeep', id: 'training', label: '传功', count, value: raw.negated() })
-      expense.qi = (expense.qi ?? ZERO).minus(raw)
-    }
-  }
-  derived.trainingActive = trainingCost.gt(0)
-  derived.trainingCost = trainingCost
+  // 兼容旧测量输出：培养改为即时服丹，已无持续灵气开销。
+  derived.trainingActive = false
+  derived.trainingCost = ZERO
   // 净额：产出 − 出项（界面左栏与状态行显示的都是它）
   const net = {}
   for (const r of RESOURCES) {
@@ -836,7 +816,7 @@ export function finishDerived(state, derived) {
 }
 
 /**
- * 离线逐秒推进期间，只有供给仍充足（或无来源物料持续断供）、传功状态不变时才复用经济数据。
+ * 离线逐秒推进期间，只有供给仍充足（或无来源物料持续断供）时才复用经济数据。
  * 人口、岗位、历法、增益与模块结算仍由 simulation 在各自边界重算；这里检查库存变化。
  * 只供同一次逐秒推演的相邻步骤使用（默认离线，审计可显式启用在线复用），不能跳过玩家操作后的重算。
  */
@@ -870,16 +850,6 @@ export function canReuseEconomy(state, derived, seconds) {
       const other = moneyMax(ZERO, (derived.rates[res] ?? ZERO).minus(output))
       if (output.gt(room.plus(sink).minus(other))) return false
     }
-  }
-  if (derived.discipleTrainingUnlocked) {
-    let training = ZERO
-    for (const member of state.disciples.members) training = training.plus(discipleTrainingCost(member, state.realm, state))
-    // expense 已含上一轮的传功费，先加回，再按当前库存判断能否继续传功；底线口径与重算门控保持一致。
-    const available = moneyMax(ZERO, (state.resources.qi ?? ZERO).div(dt)
-      .plus(derived.rates.qi ?? ZERO).plus(derived.expense.qi ?? ZERO).plus(derived.trainingCost))
-    const qiFloor = money(derived.upkeep).times(state.settings?.trainingQiFloorSeconds || 0)
-    const cost = training.gt(0) && available.gte(training.plus(qiFloor.div(dt))) ? training : ZERO
-    if (!cost.eq(derived.trainingCost)) return false
   }
   return true
 }

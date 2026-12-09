@@ -5,7 +5,7 @@ import { EVENT_MAP } from '../src/data/events.js'
 import { trainDisciples } from './disciple-training.mjs'
 import { recruitArrivals } from '../src/game/systems/disciples.js'
 import { withGameContext } from '../src/game/context.js'
-import { cultivationRequired, cultivationRate, discipleFactor, discipleAnnualBaseUpkeep, discipleDismissalCost, DISCIPLE_DISMISSAL, DISCIPLE_TRAINING, DISCIPLE_AIDS, discipleTrainingCost, trainingBonus, SPIRITUAL_ROOTS, SPIRITUAL_ROOT_MAP, rollSpiritualRoot, newDisciple, cultivateDisciple, sortDisciples } from '../src/data/disciples.js'
+import { cultivationRequired, cultivationRate, discipleFactor, discipleAnnualBaseUpkeep, discipleDismissalCost, DISCIPLE_DISMISSAL, DISCIPLE_AIDS, SPIRITUAL_ROOTS, SPIRITUAL_ROOT_MAP, rollSpiritualRoot, newDisciple, cultivateDisciple, sortDisciples } from '../src/data/disciples.js'
 
 export function runDiscipleChecks(E, ok, close) {
   const setup = (total = 2, realm = 4) => {
@@ -249,7 +249,7 @@ export function runDiscipleChecks(E, ok, close) {
   dismissal = E.dismissDisciples(expel, ed, [c.id])
   ok('逐出最后一名弟子清空人口岗位且不复用身份', dismissal.dismissed === 1 && expel.disciples.total === 0 && Object.values(expel.disciples.jobs).every(value => value === 0) && newDisciple(expel.disciples).id > c.id)
 
-  // ============ 手动培养：传功与个人护道 ============
+  // ============ 手动培养：服丹与个人护道 ============
   const [fractionalRoom, fractionalRoomD] = setup(49, 0)
   fractionalRoom.buildings.hut = { count: 30, on: true }
   E.recompute(fractionalRoom, fractionalRoomD)
@@ -259,94 +259,7 @@ export function runDiscipleChecks(E, ok, close) {
   const recruitsBefore = fractionalRoom.stats.recruits
   const arrivals = recruitArrivals(fractionalRoom, fractionalRoomD, 1, { silent: true })
   ok('小数宜居度批量收徒的成员、统计与返回人数一致', arrivals === 1 && fractionalRoom.disciples.total === 50 && fractionalRoom.stats.recruits === recruitsBefore + 1)
-  const [ment, mentD] = setup(2, 4)
-  ment.upgrades.mentorship = true
-  const [m1, m2] = ment.disciples.members
-  m1.realm = 4
-  m1.cultivation = 0
-  ok('开关传功写入个体且只影响本人', E.setMentored(ment, mentD, [m1.id], true) === 1 && m1.mentored === true && m2.mentored === false)
-  ok('传功按有效境界计费并进入灵气出项', close(discipleTrainingCost(m1, ment.realm), DISCIPLE_TRAINING.qiPerSecond * 2) &&
-    close(mentD.trainingCost, DISCIPLE_TRAINING.qiPerSecond * 2) && mentD.trainingActive)
-  ok('未受传功的弟子不产生传功开销', E.moneyIsZero(discipleTrainingCost(m2, ment.realm)))
-  ok('传功使本人修炼速度提升 75%', close(cultivationRate(m1, true) / cultivationRate(m1, false), 1 + DISCIPLE_TRAINING.speed))
-  m1.cultivation = cultivationRequired(4)
-  E.recompute(ment, mentD)
-  ok('本境修为已满时传功不收费不生效', E.moneyIsZero(discipleTrainingCost(m1, ment.realm)) && E.moneyIsZero(mentD.trainingCost) && !mentD.trainingActive && trainingBonus(m1, true) === 0)
-  const [dry, dd] = setup(1, 0)
-  dry.upgrades.mentorship = true
-  // 门控边界以底线关闭为口径（默认 30 秒底线的行为在下方「培养预算」小节单独测）。
-  dry.settings.trainingQiFloorSeconds = 0
-  dry.disciples.jobs.farmer = 0
-  dry.disciples.members[0].mentored = true
-  dry.resources.qi = E.money(0)
-  E.recompute(dry, dd)
-  ok('灵气见底且无产出时整批传功暂停、不欠账', E.moneyIsZero(dd.trainingCost) && !dd.trainingActive && dry.disciples.members[0].mentored === true)
-  dry.resources.qi = E.money(0.001)
-  E.recompute(dry, dd)
-  E.tick(dry, dd, 1, { events: false })
-  ok('少量库存不足支付整批传功时只按普通速度修炼', !dd.trainingActive && close(dry.disciples.members[0].cultivation, cultivationRate(dry.disciples.members[0])) && E.moneyIsZero(dry.resources.qi))
-  dry.resources.qi = E.money(0.7)
-  E.recompute(dry, dd, 2)
-  ok('传功供给按实际结算时长校验', !dd.trainingActive)
-  E.recompute(dry, dd, 1)
-  ok('库存恰好支付口粮与传功时生效', dd.trainingActive)
-  delete dry.upgrades.mentorship
-  E.recompute(dry, dd)
-  ok('旧偏好不能绕过传功研究门槛', !dd.trainingActive)
-  const [mentEq, mentEqD] = setup(1, 2)
-  mentEq.upgrades.mentorship = true
-  mentEq.disciples.members[0].mentored = true
-  mentEq.disciples.members[0].cultivation = 0
-  E.recompute(mentEq, mentEqD)
-  const trainRows = (mentEqD.expenseSources.qi || []).filter(entry => entry.id === 'training')
-  ok('传功出项唯一且等于 trainingCost，不重复计费', trainRows.length === 1 && close(trainRows[0].value.neg(), mentEqD.trainingCost) &&
-    close(mentEqD.trainingCost, discipleTrainingCost(mentEq.disciples.members[0], mentEq.realm)))
-  const mentOffline = normalizeState(JSON.parse(JSON.stringify(mentEq)))
-  const mentOfflineD = E.createDerived()
-  E.recompute(mentOffline, mentOfflineD)
-  E.tick(mentEq, mentEqD, 10, { events: false })
-  E.simulateOffline(mentOffline, mentOfflineD, 10)
-  ok('传功在线与离线修炼一致且按 +75% 生效', close(mentEq.disciples.members[0].cultivation, mentOffline.disciples.members[0].cultivation) &&
-    close(mentEq.disciples.members[0].cultivation, 10 * cultivationRate(mentEq.disciples.members[0], true)))
-
-  // ============ 培养预算：灵气底线、宗门破境材料保留与传功上限（§2.2.2） ============
-  const [floorOn, floorOnD] = setup(1, 0)
-  floorOn.upgrades.mentorship = true
-  floorOn.disciples.jobs.farmer = 0
-  const floorMember = floorOn.disciples.members[0]
-  floorMember.mentored = true
-  floorMember.cultivation = 0
-  E.recompute(floorOn, floorOnD, 1)
-  const floorFood = E.money(floorOnD.upkeep)
-  const floorTrain = E.money(discipleTrainingCost(floorMember, floorOn.realm))
-  floorOn.resources.qi = floorFood.plus(floorTrain)
-  E.recompute(floorOn, floorOnD, 1)
-  ok('默认灵气底线拦截只够口粮与传功的库存', !floorOnD.trainingActive)
-  floorOn.settings.trainingQiFloorSeconds = 0
-  E.recompute(floorOn, floorOnD, 1)
-  ok('底线为 0 时恢复原门控口径', floorOnD.trainingActive)
-  floorOn.settings.trainingQiFloorSeconds = 30
-  floorOn.resources.qi = floorFood.plus(floorTrain).plus(floorFood.times(30))
-  E.recompute(floorOn, floorOnD, 1)
-  ok('库存覆盖底线与传功开销时生效', floorOnD.trainingActive)
-  floorOn.resources.qi = floorFood.plus(floorTrain).plus(floorFood.times(30)).minus(E.money(0.001))
-  E.recompute(floorOn, floorOnD, 1)
-  ok('击穿底线的传功整批暂停、不欠账', !floorOnD.trainingActive)
-
-  const [limitState, limitD] = setup(3, 1)
-  limitState.upgrades.mentorship = true
-  limitState.settings.mentorLimit = 2
-  const [l1, l2, l3] = limitState.disciples.members
-  ok('传功人数上限在开关时校验：达上限后拒绝开启', E.setMentored(limitState, limitD, [l1.id, l2.id], true) === 2 &&
-    E.setMentored(limitState, limitD, [l3.id], true) === 0 && l3.mentored === false)
-  ok('停功不受上限影响并空出名额', E.setMentored(limitState, limitD, [l1.id], false) === 1 &&
-    E.setMentored(limitState, limitD, [l3.id], true) === 1)
-  const [batchLimit, batchLimitD] = setup(3, 1)
-  batchLimit.upgrades.mentorship = true
-  batchLimit.settings.mentorLimit = 2
-  E.setMentored(batchLimit, batchLimitD, batchLimit.disciples.members.map(member => member.id), true)
-  ok('批量传功到上限即停', batchLimit.disciples.members.filter(member => member.mentored === true).length === 2)
-
+  // 宗门材料保留继续约束批量突破。
   const [reserveState, reserveD] = setup(2, 1)
   reserveState.upgrades.mentorship = true
   E.recompute(reserveState, reserveD)
@@ -371,14 +284,14 @@ export function runDiscipleChecks(E, ok, close) {
 
   const legacyBudget = normalizeState({ disciples: { total: 1, jobs: {}, rootSeed: 12345 } })
   ok('旧档培养预算补默认值', legacyBudget.settings.trainingQiFloorSeconds === 30 &&
-    legacyBudget.settings.sectBreakthroughReserve === true && legacyBudget.settings.mentorLimit === 20)
+    legacyBudget.settings.sectBreakthroughReserve === true && !Object.hasOwn(legacyBudget.settings, 'mentorLimit'))
   const badBudget = JSON.parse(JSON.stringify(legacyBudget))
   badBudget.settings.trainingQiFloorSeconds = 9999
   badBudget.settings.mentorLimit = -5
   badBudget.settings.sectBreakthroughReserve = 'yes'
   const fixedBudget = normalizeState(badBudget)
   ok('培养预算越界值归一化', fixedBudget.settings.trainingQiFloorSeconds === 300 &&
-    fixedBudget.settings.mentorLimit === 0 && fixedBudget.settings.sectBreakthroughReserve === true)
+    !Object.hasOwn(fixedBudget.settings, 'mentorLimit') && fixedBudget.settings.sectBreakthroughReserve === true)
 
   // ============ 自动突破（§2.2.3）：仅在线、重点优先、缺料跳过、预留优先 ============
   const [autoUnlocked, autoUnlockedD] = setup(2, 1)
@@ -531,12 +444,12 @@ export function runDiscipleChecks(E, ok, close) {
   ok('护道材料不足即停止且不扣费', poorResult.applied === 0 && poorResult.insufficient && poor.disciples.members.every(m => m.aidBonus === 0))
 
   const [locked, lockedD] = setup(0, 1)
-  ok('未掌握《传功授业》时不开通培养', !lockedD.discipleTrainingUnlocked)
+  ok('未掌握《丹道育养》时不开通培养', !lockedD.discipleTrainingUnlocked)
   locked.upgrades.mentorship = true
   E.recompute(locked, lockedD)
-  ok('掌握《传功授业》后开通培养', lockedD.discipleTrainingUnlocked)
+  ok('掌握《丹道育养》后开通培养', lockedD.discipleTrainingUnlocked)
   const legacyTraining = normalizeState({ disciples: { total: 1, jobs: {}, rootSeed: 12345 } })
-  ok('旧档弟子默认未传功、无护道', legacyTraining.disciples.members.every(member => member.mentored === false && member.aidBonus === 0))
+  ok('旧档弟子无传功标记并保留护道默认值', legacyTraining.disciples.members.every(member => !Object.hasOwn(member, 'mentored') && member.aidBonus === 0))
 }
 
 /** 独立回归入口：研究前后的材料保留门槛，不运行整套弟子检查。 */
@@ -562,13 +475,12 @@ export function budgetUnlockRegression(E, { ok }) {
     blocked.success === 0 && blocked.reserved === 1 && allowed.success === 2)
 }
 
-/** 独立回归入口：重点弟子优先取得唯一一份突破材料与传功名额。 */
+/** 独立回归入口：重点弟子优先取得唯一一份突破材料与丹药。 */
 export function focusPriorityRegression(E, { ok }) {
   const state = createInitialState()
   state.realm = 1
   state.disciples.total = 2
   state.settings.sectBreakthroughReserve = false
-  state.settings.mentorLimit = 1
   state.upgrades.mentorship = true
   const derived = E.createDerived()
   E.recompute(state, derived)
@@ -579,7 +491,64 @@ export function focusPriorityRegression(E, { ok }) {
   for (const [id, amount] of Object.entries(fee)) state.resources[id] = amount
   const ids = [ordinary.id, focused.id]
   const result = E.breakthroughDisciples(state, derived, ids, () => 0)
-  E.setMentored(state, derived, ids, true)
-  ok('重点后入门弟子优先突破及传功，原名单顺序不变', result.success === 1 && focused.realm === 1 &&
-    ordinary.realm === 0 && focused.mentored && !ordinary.mentored && state.disciples.members[0] === ordinary)
+  state.resources.pill = E.money(1)
+  E.feedDisciples(state, derived, ids, 'pill', 1)
+  ok('重点后入门弟子优先突破并服丹，原名单顺序不变', result.success === 1 && focused.realm === 1 &&
+    ordinary.realm === 0 && focused.cultivation === 300 && state.disciples.members[0] === ordinary)
+}
+
+/** 单个快速回归：共享服丹预览、实付、预算与旧档边界。 */
+export function cultivationItemsRegression(E, { ok, close }) {
+  const state = createInitialState()
+  state.realm = 4
+  state.disciples.total = 2
+  const derived = E.createDerived()
+  E.recompute(state, derived)
+  const [ordinary, focused] = state.disciples.members
+  const ids = [ordinary.id, focused.id, focused.id]
+  focused.focus = true
+  state.resources.pill = E.money(1)
+  ok('普通丹药遵守研究门槛', !E.feedDisciples(state, derived, ids, 'pill', 1).applied && state.resources.pill.eq(1))
+  state.upgrades.mentorship = true
+  state.settings.sectBreakthroughReserve = false
+  E.recompute(state, derived)
+  const preview = E.discipleCultivationPreview(state, derived, ids, 'pill', 1)
+  const result = E.feedDisciples(state, derived, ids, 'pill', 1)
+  ok('批量服丹重点优先、去重且预览实付一致', result.quantity === preview.quantity && result.gain === preview.gain &&
+    focused.cultivation === 300 && ordinary.cultivation === 0 && state.resources.pill.eq(0))
+  focused.cultivation = cultivationRequired(focused.realm) - 1
+  const lifetime = focused.lifetimeCultivation
+  state.resources.pill = E.money(10)
+  const filled = E.feedDisciples(state, derived, [focused.id], 'pill', 10)
+  ok('服10份只扣补满所需的1份，仅实际补入计贡献', filled.quantity === 1 && filled.gain === 1 && state.resources.pill.eq(9) && focused.lifetimeCultivation === lifetime + 1)
+  ok('修满或非法数量不扣丹', !E.feedDisciples(state, derived, [focused.id], 'pill', 'fill').applied &&
+    !E.feedDisciples(state, derived, ids, 'pill', NaN).applied && !E.feedDisciples(state, derived, ids, '__proto__', 1).applied && state.resources.pill.eq(9))
+  state.settings.sectBreakthroughReserve = true
+  state.realm = 5
+  E.recompute(state, derived)
+  const reserve = E.money(E.realmCost(state, derived, state.realm + 1).condensePill)
+  state.resources.condensePill = reserve.plus('0.9')
+  ok('小数余量不足1份，预留材料不被服丹动用', !E.feedDisciples(state, derived, [ordinary.id], 'condensePill', 1).applied && state.resources.condensePill.eq(reserve.plus('0.9')))
+  state.resources.condensePill = reserve.plus(1)
+  ok('余量足1份时可支付并保留宗门材料', E.feedDisciples(state, derived, [ordinary.id], 'condensePill', 1).quantity === 1 && state.resources.condensePill.eq(reserve))
+  ordinary.cultivation = 0
+  state.resources.pill = E.money('1e30')
+  state.settings.sectBreakthroughReserve = false
+  state.samsara.levels.efficientMentoring = 5
+  state.samsara.levels.pillAssimilation = 5
+  const boosted = E.discipleCultivationPreview(state, derived, [ordinary.id], 'pill', 1)
+  ok('原传功特权等级沿用，药效加成相乘', close(boosted.value, 450))
+  const huge = E.feedDisciples(state, derived, [ordinary.id], 'pill', 'fill')
+  ok('巨额库存仅按缺口消费，仍保持Decimal金额', huge.quantity === Math.ceil(cultivationRequired(ordinary.realm) / 450) && state.resources.pill.eq(E.money('1e30').minus(huge.quantity)))
+  ordinary.realm = state.realm + 1
+  ordinary.cultivation = 0
+  ok('宗门退境时不能向高于宗门的弟子服丹', !E.feedDisciples(state, derived, [ordinary.id], 'innerCore', 1).applied)
+  focused.mentored = true
+  state.settings.mentorLimit = 20
+  const loaded = normalizeState(state, { preferMembers: true })
+  ok('旧档清理传功开关，保留修为与已购权益', !Object.hasOwn(loaded.disciples.members[1], 'mentored') &&
+    !Object.hasOwn(loaded.settings, 'mentorLimit') && loaded.disciples.members[1].cultivation === focused.cultivation && loaded.samsara.levels.efficientMentoring === 5)
+  E.recompute(loaded, derived)
+  ok('旧传功状态无持续扣费或自然加速', !derived.trainingActive && derived.trainingCost.eq(0) &&
+    !derived.expenseSources.qi.some(entry => entry.id === 'training') && cultivationRate(focused, true) === cultivationRate(focused))
 }
