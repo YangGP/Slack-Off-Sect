@@ -1,4 +1,5 @@
 import { RESOURCE_MAP, RESOURCE_GROUPS } from '@/data/resources'
+import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { BUILDING_MAP, WAREHOUSE_CAPACITY_VERSION, LEGACY_WAREHOUSE_IDS } from '@/data/buildings'
 import { buildingMeta, PRODUCTION_STAGES } from '@/data/productionStages'
 import { invitationCapacity } from '@/data/samsara'
@@ -22,7 +23,7 @@ export const SAVE_VERSION = 3
 const CORE_SAVE_FIELDS = [
   'version', 'createdAt', 'lastTickAt', 'lastSaveAt', 'resources', 'seen', 'peak',
   'disciples', 'arrivalTimer', 'totalDays', 'treasureLevels', 'craftTimers', 'craftOrders',
-  'uncappedCraftVersion', 'warehouseCapacityVersion', 'legacyWarehouseCounts', 'warehouseMergeVersion', 'legacyStorage', 'industryVersion', 'qiLiquidVersion', 'alchemyProgressionVersion', 'scriptureArchiveVersion', 'beastRetirementVersion', 'buildings', 'starterHutBuilt', 'starterHutStanding', 'upgrades',
+  'uncappedCraftVersion', 'warehouseCapacityVersion', 'legacyWarehouseCounts', 'warehouseMergeVersion', 'legacyStorage', 'batchCraftVersion', 'qiLiquidVersion', 'alchemyProgressionVersion', 'scriptureArchiveVersion', 'beastRetirementVersion', 'buildings', 'starterHutBuilt', 'starterHutStanding', 'upgrades',
   'upgradeEnabled', 'achievements', 'craftProgress', 'autoCraft', 'craftTargets', 'realm', 'legacyNineTurnPill',
   'karma', 'dao', 'habitabilityPenalty', 'starvationTimer', 'leaveTimer', 'buffs',
   'pendingChoice', 'affairs', 'log', 'logSeq', 'nextEventAt', 'stats', 'settings', 'analytics', 'ui',
@@ -171,7 +172,8 @@ export function validateState(state, fresh) {
   result.autoCraft = flags(result.autoCraft, CRAFT_MAP)
   result.craftTimers = Object.fromEntries(Object.entries(result.craftTimers)
     .filter(([id, timer]) => Object.hasOwn(CRAFT_MAP, id) && isRecord(timer))
-    .map(([id, timer]) => [id, { t: safeNumber(timer.t), made: Math.floor(safeNumber(timer.made)) }]))
+    .map(([id, timer]) => [id, { made: Math.floor(safeNumber(timer.made)),
+      ...(Number.isFinite(timer.wait) ? { wait: safeNumber(timer.wait) } : {}) }]))
   result.stats = Object.fromEntries(Object.entries(fresh.stats).map(([key]) => {
     if (key === 'crafted') return [key, moneyMap(result.stats.crafted, RESOURCE_MAP)]
     if (STATS_MONEY_KEYS.includes(key)) return [key, moneyValue(result.stats[key])]
@@ -212,5 +214,10 @@ export function validateState(state, fresh) {
     isRecord(result.ui.collapsedResourceGroups) ? result.ui.collapsedResourceGroups : {},
     Object.fromEntries(RESOURCE_GROUPS.map(group => [group.id, group])),
   )
+  const huntVisibility = result.ui.huntResourceVisibility
+  result.ui.huntResourceVisibility = isRecord(huntVisibility)
+    ? Object.fromEntries(Object.entries(huntVisibility)
+      .filter(([id, visible]) => HUNT_SIDEBAR_RESOURCES.includes(id) && typeof visible === 'boolean'))
+    : {}
   return result
 }

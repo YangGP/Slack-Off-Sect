@@ -6,7 +6,7 @@ import { BUILDING_MAP } from '@/data/buildings'
 import { UPGRADE_MAP } from '@/data/upgrades'
 import { JOBS, JOB_MAP } from '@/data/jobs'
 import { REALMS } from '@/data/realms'
-import { PROCESSING_STATIONS, PROCESSING_STATION_MAP } from '@/data/industry'
+import { PROCESSING_STATION_MAP } from '@/data/industry'
 import { CRAFT_MAP } from '@/data/crafts'
 import { buildingMeta } from '@/data/productionStages'
 import { WORLD_MAP } from '@/data/samsara'
@@ -34,8 +34,8 @@ export function scaleEffectsForTotal(ef, count, active, upkeep = false) {
     'craftBonus',
     'habitabilityPerHousing',
     'craftBonusByResource',
-    'processingCapacityRatio',
-    'processingPowerCapacity',
+    'processingFuelDiscount',
+    'processingCoolingBonus',
     'processingCoolingRatio',
     'craftSpeedByRecipe',
     'craftCostReduction',
@@ -126,8 +126,8 @@ export function describeEffects(ef) {
       push(`${resourceName(res)} 制作产出`, `+${fmtPercent(value)}`, 'good', res)
     }
   }
-  for (const [id, value] of Object.entries(ef.processingCapacityRatio || {})) {
-    push(`${PROCESSING_STATION_MAP[id]?.name || id} 容量（金丹起）`, `+${fmtPercent(value)}`, 'good')
+  for (const [id, value] of Object.entries(ef.processingFuelDiscount || {})) {
+    push(`${PROCESSING_STATION_MAP[id]?.name || id} 动力费用`, `-${fmtPercent(value)}`, 'good')
   }
   for (const [id, value] of Object.entries(ef.craftSpeedByRecipe || {})) {
     push(`${CRAFT_MAP[id]?.name || id} 加工效率（金丹起）`, `+${fmtPercent(value)}`, 'good', CRAFT_MAP[id]?.out)
@@ -158,10 +158,8 @@ export function describeEffects(ef) {
   if (ef.recruitMode) push('解锁主动招募', '弟子页可切换礼聘招募，档位越高天赋越好', 'unlock')
   if (ef.autoDiscipleBreakthrough) push('解锁自动突破', '弟子页可开启：重点优先、缺料跳过，仅在线结算', 'unlock')
   if (ef.openTrade) push('解锁宗门外交', '外交页与各宗互市，以富余资源换取紧缺物资', 'unlock')
-  if (ef.autoCraftSpeedControl) push('各配方自动速限', '1× / 2× / 5× / 10×（金丹起受工位容量约束）', 'unlock')
   if (ef.autoCondenseLiquid) push('节气满仓自凝灵液', '需掌握《凝气化液》', 'good')
-  if (ef.energyCraft) push('灵能输配', '解锁工位灵能驱动，按额外负荷耗能', 'unlock')
-  if (ef.processingPowerCapacity != null) push('加工供能容量', `+${fmt(ef.processingPowerCapacity)}`, 'good')
+  if (ef.processingCoolingBonus != null) push('加工冷却', `+${fmt(ef.processingCoolingBonus)}`, 'good')
   if (ef.processingCoolingRatio) push('晶核阵冷却容量', `+${fmtPercent(ef.processingCoolingRatio)}`, 'good')
   if (ef.unlockBuildings) {
     for (const id of ef.unlockBuildings) {
@@ -171,13 +169,9 @@ export function describeEffects(ef) {
   return out
 }
 
-export function describeProcessingEffects(buildingId, count = 1, derived = {}, meta = null) {
-  const out = PROCESSING_STATIONS.filter(station => station.buildings[buildingId]).map(station => ({
-    label: `${station.name} 容量（金丹起）`, value: `+${fmt((buildingId === 'herbGarden' ? meta?.nurseryCapacity ?? station.buildings[buildingId] : station.buildings[buildingId]) * count * (1 + (derived.processingCapacityRatio?.[station.id] || 0)))}`,
-    tone: 'good',
-  }))
-  if (buildingId === 'crystalArray') out.push({ label: '冷却回路额外容量', value: `+${fmt(2 * count * (1 + (derived.processingCoolingRatio || 0)))}（另计工位容量提供的冷却）`, tone: 'good' })
-  return out
+export function describeProcessingEffects(buildingId, count = 1, derived = {}) {
+  if (buildingId !== 'crystalArray') return []
+  return [{ label: '加工冷却', value: `+${fmt(2 * count * (1 + (derived.processingCoolingRatio || 0)))} 点`, tone: 'good' }]
 }
 
 /** 建筑单座基础效果与当前合计；金额产出复用经济结算的资源倍率。 */
@@ -196,13 +190,13 @@ export function describeBuildingEffects(meta, state, derived) {
     unitEffects.storage = Object.fromEntries(Object.entries(meta.effects.storage).map(([id, amount]) => [id, money(amount).times(ratio)]))
     totalEffects.storage = effectiveBuildingStorage(state, meta.id, ratio)
   }
-  const unit = [...describeEffects(unitEffects), ...describeJobEffects(meta.id, 1, null, 1, meta), ...describeProcessingEffects(meta.id, 1, {}, meta)]
+  const unit = [...describeEffects(unitEffects), ...describeJobEffects(meta.id, 1, null, 1, meta), ...describeProcessingEffects(meta.id)]
   for (const id of Object.keys(totalEffects?.storage || {})) {
     if (!Object.hasOwn(meta.effects.storage, id)) unit.push({ label: `${resourceName(id)} 上限`, value: '旧档保留', tone: 'muted', resource: id })
   }
   const boostMult = meta.boost && entry?.boost === true && state.upgrades[meta.boost.upgrade]
     ? 1 + (meta.boost.multiplier - 1) * (derived.buildingSupply?.[meta.boost.id] ?? 0) : 1
-  const total = [...describeEffects(totalEffects), ...describeJobEffects(meta.id, active, state.upgrades, boostMult, meta), ...describeProcessingEffects(meta.id, active, derived, meta)]
+  const total = [...describeEffects(totalEffects), ...describeJobEffects(meta.id, active, state.upgrades, boostMult, meta), ...describeProcessingEffects(meta.id, active, derived)]
   return unit.map((row) => {
     const res = row.resource
     if (res && meta.effects?.prod?.[res] != null && row.label === `${resourceName(res)} 产出`) {

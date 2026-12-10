@@ -9,6 +9,7 @@ import { TECHNIQUES } from '@/data/techniques'
 import { TREASURES } from '@/data/treasures'
 import { ACHIEVEMENTS } from '@/data/achievements'
 import { MODULE_MAP, isModuleEnabled } from '@/data/modules'
+import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '@/data/realms'
 import { createInitialState, resetForAscension, resetForReincarnation } from './state'
 import * as E from './engine'
@@ -981,17 +982,6 @@ export const actions = {
     saveNow()
     return true
   },
-  setAutoCraftSpeed(recipeId, speed) {
-    if (!E.setAutoCraftSpeed(state, derived, recipeId, speed)) return false
-    saveNow()
-    toast(`${CRAFT_MAP[recipeId].name}自动速度 ×${speed}`, 'good')
-    return true
-  },
-  setCraftWeight(recipeId, weight) {
-    if (!E.setCraftWeight(state, derived, recipeId, Number(weight))) return false
-    saveNow()
-    return true
-  },
   setProcessingMode(stationId, mode) {
     if (!E.setProcessingMode(state, derived, stationId, mode)) return false
     saveNow()
@@ -1003,7 +993,7 @@ export const actions = {
     return true
   },
   toggleQuickCraft(id) {
-    if (typeof id !== 'string' || !Object.hasOwn(CRAFT_MAP, id) || !E.isCraftUnlocked(state, CRAFT_MAP[id])) return false
+    if (typeof id !== 'string' || !Object.hasOwn(CRAFT_MAP, id) || CRAFT_MAP[id].manualOnly || !E.isCraftUnlocked(state, CRAFT_MAP[id])) return false
     const ids = normalizeQuickCrafts(state.settings.quickCrafts)
     if (ids.includes(id)) actions.setSetting('quickCrafts', ids.filter(item => item !== id))
     else {
@@ -1065,6 +1055,12 @@ export const actions = {
     if (collapsed[id]) delete collapsed[id]
     else collapsed[id] = true
     state.ui.collapsedResourceGroups = collapsed
+    saveNow()
+    return true
+  },
+  setHuntResourceVisibility(id, visible) {
+    if (!HUNT_SIDEBAR_RESOURCES.includes(id) || typeof visible !== 'boolean') return false
+    state.ui.huntResourceVisibility[id] = visible
     saveNow()
     return true
   },

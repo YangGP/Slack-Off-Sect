@@ -1,7 +1,7 @@
 /** Controlled load experiments; fixtures are not a natural player progression. */
 import { createInitialState, normalizeState } from '../src/game/state.js'
 import * as E from './engine-fixture.mjs'
-import { CRAFT_MAP, craftTime } from '../src/data/crafts.js'
+import { CRAFT_MAP, autoCraftTime } from '../src/data/crafts.js'
 import { PROCESSING_STATIONS } from '../src/data/industry.js'
 
 let checks = 0
@@ -14,7 +14,7 @@ function assert(label, condition) {
 function fixture() {
   const s = createInitialState(), d = E.createDerived()
   s.realm = 9
-  for (const id of ['intuition', 'craftTempo', 'woodworking', 'steelWorking', 'arrayAssembly', 'qiLiquid', 'liquidArt', 'crystalCraft', 'energyApplication', 'energyCore', 'yinyangSplit', 'annihilationArt']) s.upgrades[id] = true
+  for (const id of ['intuition', 'craftTempo', 'woodworking', 'steelWorking', 'arrayAssembly', 'paperArt', 'alchemyArt', 'qiLiquid', 'liquidArt', 'crystalCraft', 'energyApplication', 'energyCore', 'yinyangSplit', 'annihilationArt']) s.upgrades[id] = true
   for (const id of ['forge', 'workshop', 'talismanHall', 'alchemyRoom', 'crystalArray']) s.buildings[id] = { count: 1, on: true }
   s.buildings.warehouse = { count: 500, on: true }
   s.buildings.granary = { count: 500, on: true }
@@ -24,9 +24,9 @@ function fixture() {
   E.recompute(s, d)
   for (const id of Object.keys(s.resources)) if (d.max[id].isFinite()) s.resources[id] = d.max[id].times('0.8')
   for (const id of ['steel', 'plank', 'talisman', 'pill', 'spiritLiquid']) s.resources[id] = E.money(0)
+  s.resources.paper = E.money(10000)
   s.settings.craftReservePercent = 0
   s.autoCraft.refineSteel = true
-  s.settings.autoCraftSpeeds.refineSteel = 10
   E.recompute(s, d)
   return { s, d }
 }
@@ -39,47 +39,51 @@ function run(mode, seconds = duration, adjust = () => {}) {
   let validStocks = true
   for (let i = 0; i < seconds; i++) {
     const line = E.processingPlan(s, d).refineSteel
-    if (line.boost > 0) boostedSeconds++
-    chargedQi = chargedQi.plus(line.powerDrain.qi ?? E.ZERO)
-    chargedEnergy = chargedEnergy.plus(line.powerDrain.qiEnergy ?? E.ZERO)
+    if (line.fuelCost.gt(0)) boostedSeconds++
+    const interval = autoCraftTime(CRAFT_MAP.refineSteel, d)
+    if (line.fuel === 'qi') chargedQi = chargedQi.plus(line.fuelCost.div(interval))
+    if (line.fuel === 'qiEnergy') chargedEnergy = chargedEnergy.plus(line.fuelCost.div(interval))
     E.tick(s, d, 1, { events: false, offline: true })
     validStocks &&= Object.values(s.resources).every(n => E.moneyFinite(n) && !n.isNegative())
   }
   assert('stocks stay finite and nonnegative throughout the scenario', validStocks)
-  const timer = s.craftTimers.refineSteel || { made: 0, t: 0 }
-  return { mode, seconds, output: E.moneyToNumber(s.resources.steel), processingSeconds: +(timer.made * craftTime(CRAFT_MAP.refineSteel, d) + timer.t).toFixed(4), boostedSeconds,
+  const timer = s.craftTimers.refineSteel || { made: 0, wait: 0 }
+  return { mode, seconds, output: E.moneyToNumber(s.resources.steel), craftedCopies: timer.made, boostedSeconds,
     estimatedExtraQi: +E.moneyToNumber(chargedQi).toFixed(4), estimatedExtraEnergy: +E.moneyToNumber(chargedEnergy).toFixed(4), energyLeft: +E.moneyToNumber(s.resources.qiEnergy).toFixed(4) }
 }
 
-const sustained = ['normal', 'overload', 'energy'].map(mode => run(mode))
-assert('overload performs more processing than normal', sustained[1].processingSeconds > sustained[0].processingSeconds * 1.9)
-assert('sustained energy performs more processing than normal', sustained[2].processingSeconds > sustained[0].processingSeconds * 1.9)
+const sustained = ['normal', 'overload', 'energy', 'energyHigh'].map(mode => run(mode))
+assert('overload performs more processing than normal', sustained[1].craftedCopies > sustained[0].craftedCopies * 1.9)
+assert('sustained energy performs more processing than normal', sustained[2].craftedCopies > sustained[0].craftedCopies * 1.9)
 const noSupply = run('energy', duration, (s) => { s.buildings.annihilationFurnace.on = false; s.resources.qiEnergy = E.money(5) })
-assert('fuel-starved line boosts first and then continues normal work', noSupply.processingSeconds > sustained[0].processingSeconds &&
-  noSupply.processingSeconds < sustained[2].processingSeconds && noSupply.boostedSeconds < duration)
+assert('fuel-starved line boosts first and then continues normal work', noSupply.craftedCopies > sustained[0].craftedCopies &&
+  noSupply.craftedCopies < sustained[2].craftedCopies && noSupply.boostedSeconds < duration)
 
 const { s, d } = fixture()
 for (const id of ['sawPlank', 'drawTalisman', 'refinePill', 'condenseLiquid']) {
   s.autoCraft[id] = true
-  s.settings.autoCraftSpeeds[id] = 10
 }
 for (const station of PROCESSING_STATIONS) s.settings.processingModes[station.id] = 'energy'
 E.recompute(s, d)
 const plan = E.processingPlan(s, d)
-const byStation = Object.fromEntries(Object.values(plan).map(line => [line.station, line]))
-const coolingUsed = Object.values(byStation).reduce((sum, line) => sum + line.boost, 0)
+function coolingUsedBy(lines) {
+  const perStation = new Map()
+  for (const line of Object.values(lines)) {
+    if (line.station) perStation.set(line.station, Math.max(perStation.get(line.station) || 0, line.cooling || 0))
+  }
+  return [...perStation.values()].reduce((total, cooling) => total + cooling, 0)
+}
+const coolingUsed = coolingUsedBy(plan)
 assert('all stations share one cooling budget', coolingUsed <= d.processingCoolingCapacity + 1e-8)
-assert('all energy stations share one power budget', coolingUsed <= d.processingPowerCapacity + 1e-8)
-const load = Object.values(byStation).filter(line => Object.values(plan).some(r => r.station === line.station && r.work > 0))
-  .map(line => ({ station: line.station, base: line.baseCapacity, boost: +line.boost.toFixed(4), reason: line.powerReason }))
+const load = Object.values(plan).filter(line => line.copies.gt(0))
+  .map(line => ({ station: line.station, batch: line.batch, cooling: line.cooling, reason: line.reason }))
 assert('shared load actually includes multiple stations', load.length >= 4)
+d.processingCoolingCapacity = 2
 for (const station of PROCESSING_STATIONS) s.settings.processingModes[station.id] = 'overload'
-E.recompute(s, d)
-const coldPlan = E.processingPlan(s, d)
-const coldLines = Object.fromEntries(Object.values(coldPlan).map(line => [line.station, line]))
-const coldUsed = Object.values(coldLines).reduce((sum, line) => sum + line.boost, 0)
-assert('overload saturation respects cooling budget', Math.abs(coldUsed - d.processingCoolingCapacity) < 1e-6)
-assert('cooling shortage is explained', Object.values(coldLines).some(line => line.powerReason === '冷却容量限制'))
+const coldLines = E.processingPlan(s, d)
+const coldUsed = coolingUsedBy(coldLines)
+assert('overload saturation respects cooling budget', coldUsed === 2)
+assert('cooling shortage is explained', Object.values(coldLines).some(line => line.reason === '冷却不足'))
 for (const station of PROCESSING_STATIONS) s.settings.processingModes[station.id] = 'energy'
 E.recompute(s, d)
 
@@ -94,9 +98,9 @@ assert('long offline keeps powered stations finite and nonnegative',
   Object.keys(s.resources).every(id => E.moneyFinite(offline.resources[id]) && !offline.resources[id].isNegative()))
 assert('long offline reports bounded segments and industry rounds',
   longReport.approximate === true && longReport.segments <= longReport.baseSegments &&
-  longReport.industryRounds <= longReport.segments * 2)
+  longReport.industryRounds <= longReport.segments)
 assert('long offline does not accumulate processing backlog',
-  Object.entries(offline.craftTimers).every(([id, timer]) => !CRAFT_MAP[id] || timer.t <= craftTime(CRAFT_MAP[id], fd) + 1e-9))
+  Object.entries(offline.craftTimers).every(([id, timer]) => !CRAFT_MAP[id] || timer.wait <= autoCraftTime(CRAFT_MAP[id], fd) + 1e-9))
 assert('multiple powered stations approximate the per-second reference within the same order',
   ['steel', 'qi', 'qiEnergy'].every(id => online.resources[id].minus(offline.resources[id]).abs()
     .lte(E.moneyMax(E.money(1), online.resources[id].abs().times('0.5')))))
@@ -119,5 +123,5 @@ for (let i = 0; i < duration; i++) {
 assert('full side stays within storage throughout the scenario', withinStorage)
 assert('imbalanced pair can still feed annihilation', polar.d.rates.qiEnergy.gt(0) && !polar.s.resources.yinParticle.isNegative())
 
-console.log(JSON.stringify({ checks, sustained, noSupply, shared: { powerCapacity: d.processingPowerCapacity, coolingCapacity: d.processingCoolingCapacity, coolingUsed, load, overloadCoolingUsed: coldUsed },
+console.log(JSON.stringify({ checks, sustained, noSupply, shared: { coolingCapacity: d.processingCoolingCapacity, coolingUsed, load, overloadCoolingUsed: coldUsed },
   paired: { seconds: duration, lowestLoad, highestLoad, initialYang: E.moneyToNumber(initialYang), finalYang: E.moneyToNumber(polar.s.resources.yangParticle), finalYin: E.moneyToNumber(polar.s.resources.yinParticle), energyRate: E.moneyToNumber(polar.d.rates.qiEnergy) } }, null, 2))

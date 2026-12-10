@@ -542,7 +542,9 @@ export function cultivationItemsRegression(E, { ok, close }) {
   ok('巨额库存仅按缺口消费，仍保持Decimal金额', huge.quantity === Math.ceil(cultivationRequired(ordinary.realm) / 450) && state.resources.pill.eq(E.money('1e30').minus(huge.quantity)))
   ordinary.realm = state.realm + 1
   ordinary.cultivation = 0
-  ok('宗门退境时不能向高于宗门的弟子服丹', !E.feedDisciples(state, derived, [ordinary.id], 'innerCore', 1).applied)
+  state.resources.beastEssencePill = E.money(1)
+  ok('宗门退境时不能向高于宗门的弟子服丹', !E.feedDisciples(state, derived, [ordinary.id], 'beastEssencePill', 1).applied &&
+    state.resources.beastEssencePill.eq(1))
   focused.mentored = true
   state.settings.mentorLimit = 20
   const loaded = normalizeState(state, { preferMembers: true })

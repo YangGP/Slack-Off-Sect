@@ -4,11 +4,20 @@ import { state, derived, view, ui, actions } from '@/game/store'
 import { fmt, fmtCost, fmtResource, fmtStock } from '@/game/format'
 import { MONEY_INFINITY, ZERO } from '@/game/decimal'
 import { RESOURCE_MAP, RESOURCE_GROUPS } from '@/data/resources'
+import { HUNT_SIDEBAR_DEFAULTS, HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { resourceFlow } from '@/game/engine'
 import HoverTip from './HoverTip.vue'
 import SourceBreakdown from './SourceBreakdown.vue'
 
-const resources = view.visibleResources
+const resources = computed(() => {
+  const visible = new Set(view.visibleResources.value.map(resource => resource.id))
+  for (const id of HUNT_SIDEBAR_RESOURCES) {
+    const preference = state.ui.huntResourceVisibility[id]
+    if (preference === true || isNeeded(id)) visible.add(id)
+    else if (preference === false || !HUNT_SIDEBAR_DEFAULTS.has(id)) visible.delete(id)
+  }
+  return [...visible].map(id => RESOURCE_MAP[id])
+})
 const groups = computed(() => {
   const visible = new Set(resources.value.map(resource => resource.id))
   return RESOURCE_GROUPS.map(group => {

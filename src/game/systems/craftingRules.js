@@ -1,4 +1,4 @@
-import { PROCESSING_STATIONS, RECIPE_STATIONS, PROCESSING_POWER_COST, allocateProcessing } from '@/data/industry'
+import { PROCESSING_STATION_MAP, RECIPE_STATIONS, PROCESSING_MODES, PROCESSING_MODE_ORDER, processingModeUnlocked } from '@/data/industry'
 import { CRAFTS, craftCost, CRAFT_MAP, autoCraftTime, craftTime } from '@/data/crafts'
 import { atLeast } from '../numbers'
 import { MONEY_INFINITY, ONE, ZERO, money, moneyAvailable, moneyMax, moneyMin, moneySum, moneyToCount, moneyToNumber } from '../decimal'
@@ -8,9 +8,6 @@ import { BUILDING_MAP } from '@/data/buildings'
 import { CONFIG } from '@/data/config'
 
 export const EPS = 1e-9
-
-export const PROCESSING_RECIPES = Object.fromEntries(PROCESSING_STATIONS.map(station =>
-  [station.id, CRAFTS.filter(recipe => RECIPE_STATIONS[recipe.id] === station.id)]))
 
 /** 制作增产随设施和专业技艺叠加，不对加工品设置统一上限。产出数量是金额。 */
 export function craftYield(derived, recipe) {
@@ -73,159 +70,145 @@ export function isProcessingCraft(state, derived, recipeId) {
   return hasCraftOrder(state, derived, recipeId) || isAutoCrafting(state, derived, recipeId)
 }
 
-export function canProcessCraft(state, derived, recipe) {
-  if (!hasCraftOrder(state, derived, recipe.id)) return canAutoCraft(state, derived, recipe)
-  return canAfford(state, craftCost(derived, recipe)) && Object.entries(craftCost(derived, recipe)).every(([res, cost]) =>
-    atLeast(moneyAvailable(state.resources[res] ?? ZERO, cost), autoCraftReserve(state, derived, res)))
-}
-
 /** 这个配方现在是否在自动制作（常驻：每 time 秒一份） */
 export function isAutoCrafting(state, derived, recipeId) {
   return !!(
     derived.autoCraftUnlocked &&
     state.settings.autoCraftOn &&
-    state.autoCraft[recipeId]
+    state.autoCraft[recipeId] &&
+    CRAFT_MAP[recipeId] &&
+    !CRAFT_MAP[recipeId].manualOnly
     && isCraftUnlocked(state, CRAFT_MAP[recipeId])
   )
 }
 
-/** 自动产线的容量分配快照；缺料、满仓、达标的配方不占工位。 */
-export function processingPlan(state, derived) {
-  const plan = {}
-  if (!derived.industrial) return plan
-  // 同一计划内库存不变：配方资格与各燃料的单份保留一次算完，供全部设施共享。
-  // 只在本次调用中复用；扣料、完成一份或修改目标后仍会重新规划。
-  const runnable = new Set()
-  const fuelBatches = {}
-  for (const recipe of CRAFTS) {
-    if (!RECIPE_STATIONS[recipe.id] || !isProcessingCraft(state, derived, recipe.id) ||
-      maxCraftable(state, derived, recipe.id) <= 0 || !canProcessCraft(state, derived, recipe)) continue
-    runnable.add(recipe.id)
-    for (const [res, cost] of Object.entries(craftCost(derived, recipe))) {
-      fuelBatches[res] = moneyMax(fuelBatches[res] ?? ZERO, cost)
+/** 同刻先处理优先配方，其余沿用配方表顺序。 */
+export function activeAutoRecipes(state, derived) {
+  const recipes = CRAFTS.filter(recipe => isProcessingCraft(state, derived, recipe.id))
+  const priority = recipes.findIndex(recipe => recipe.id === state.settings.autoCraftPriority)
+  if (priority > 0) recipes.unshift(...recipes.splice(priority, 1))
+  return recipes
+}
+
+export function craftCoolingBudget(derived) {
+  return { remaining: derived.processingCoolingCapacity || 0, used: {} }
+}
+
+/** 报价与实际扣料共用。长离线只允许在整段预算内合并已到期的批次。 */
+export function timedCraftQuote(state, derived, recipe, cooling, periods = 1) {
+  const station = RECIPE_STATIONS[recipe.id]
+  const selected = state.settings.processingModes?.[station]
+  const requested = processingModeUnlocked(state, selected) ? selected : 'normal'
+  const order = hasCraftOrder(state, derived, recipe.id) ? state.craftOrders[recipe.id] : null
+  const target = order ? ZERO : craftTarget(state, derived, recipe.id)
+  const unit = craftCost(derived, recipe)
+  const yieldPerCopy = craftYield(derived, recipe)
+  const have = state.resources[recipe.out] ?? ZERO
+  const max = derived.max[recipe.out] ?? MONEY_INFINITY
+  const cap = target.gt(0) ? moneyMin(target, max) : max
+  const available = res => moneyMax(ZERO, (state.resources[res] ?? ZERO).minus(autoCraftReserve(state, derived, res)))
+  let limit = yieldPerCopy.gt(0) ? cap.minus(have).div(yieldPerCopy).floor() : ZERO
+  if (order) limit = moneyMin(limit, order.remaining)
+  let reason = target.gt(0) && target.lte(max)
+    ? have.gte(target) ? '目标已达 · 暂停' : '库存目标余量不足一份'
+    : '成品仓位不足一份'
+  for (const [res, cost] of Object.entries(unit)) {
+    if (!cost.gt(0)) continue
+    const copies = available(res).div(cost).floor()
+    if (copies.lt(limit)) {
+      limit = copies
+      reason = (state.resources[res] ?? ZERO).lt(cost) ? '缺' + resourceName(res) : '保留' + resourceName(res)
     }
   }
-  const fuelReserves = {}
-  const groups = PROCESSING_STATIONS.map(station => {
-    const recipes = PROCESSING_RECIPES[station.id]
-    const capacity = derived.processingCapacity[station.id] || 0
-    const requests = recipes.map(recipe => ({
-      id: recipe.id,
-      weight: processingWeight(state, recipe.id),
-      demand: runnable.has(recipe.id)
-        ? derived.autoCraftSpeeds[recipe.id] || 1 : 0,
-    }))
-    const selected = state.settings.processingModes?.[station.id] || 'normal'
-    const mode = selected === 'energy' && derived.energyCraftUnlocked ? 'energy'
-      : selected === 'overload' && derived.autoCraftSpeedUnlocked ? 'overload' : 'normal'
-    const cost = PROCESSING_POWER_COST[mode]
-    const fuel = cost && Object.keys(cost)[0]
-    if (fuel && !Object.hasOwn(fuelReserves, fuel)) fuelReserves[fuel] = autoCraftReserve(state, derived, fuel).plus(fuelBatches[fuel] ?? ZERO)
-    const fuelAvailable = fuel && moneyAvailable(state.resources[fuel] ?? ZERO, fuelReserves[fuel]).gt(EPS)
-    const demand = Math.max(0, Math.min(capacity, requests.reduce((sum, r) => sum + r.demand, 0) - capacity))
-    return { station, recipes, capacity, requests, mode, wanted: demand, fuelAvailable, demand: mode !== 'normal' && fuelAvailable ? demand : 0 }
-  })
-  const power = allocateProcessing(derived.processingPowerCapacity, groups.filter(g => g.mode === 'energy')
-    .map(g => ({ id: g.station.id, demand: g.demand, weight: 1 })))
-  const cooling = allocateProcessing(derived.processingCoolingCapacity, groups.map(g => ({
-    id: g.station.id, demand: g.mode === 'energy' ? power[g.station.id] || 0 : g.demand, weight: 1,
-  })))
-  for (const group of groups) {
-    const { station, recipes, requests, mode, capacity: baseCapacity } = group
-    const boost = cooling[station.id] || 0
-    const capacity = baseCapacity + boost
-    const allocation = allocateProcessing(capacity, requests)
-    const used = Object.values(allocation).reduce((sum, n) => sum + n, 0)
-    const extra = Math.max(0, used - baseCapacity)
-    for (const recipe of recipes) {
-      const work = allocation[recipe.id]
-      const efficiency = 1 + (derived.craftSpeedByRecipe[recipe.id] || 0)
-      plan[recipe.id] = { station: station.id, name: station.name, capacity, baseCapacity, boost, mode, work,
-        powerReason: mode === 'normal' ? '普通加工' : group.wanted <= EPS ? '无需额外负荷'
-          : !group.fuelAvailable ? '动力不足或已到保留量'
-          : mode === 'energy' && (power[station.id] || 0) + EPS < group.demand ? '供能容量限制'
-          : boost + EPS < group.demand ? '冷却容量限制' : '驱动就绪',
-        powerDrain: Object.fromEntries(Object.entries(PROCESSING_POWER_COST[mode] || {})
-          .map(([res, cost]) => [res, used > 0 ? money(cost).times(extra).times(work).div(used) : ZERO])),
-        share: capacity > 0 ? work / capacity : 0,
-        speed: work * efficiency,
-        requested: (derived.autoCraftSpeeds[recipe.id] || 1) * efficiency,
-        weight: processingWeight(state, recipe.id),
+
+  const common = { station, name: PROCESSING_STATION_MAP[station]?.name, requested, target, order, yieldPerCopy }
+  if (limit.lt(1)) return { ...common, mode: 'normal', batch: 1, copies: ZERO, materials: {}, fuelCost: ZERO, reason }
+  const freeCooling = cooling.used[station] || 0
+  const discount = Math.min(1, Math.max(0, derived.processingFuelDiscount?.[station] || 0))
+  const coolingDiscount = station === 'condensation' ? derived.condensationCoolingDiscount || 0 : 0
+  const modes = PROCESSING_MODE_ORDER.slice(PROCESSING_MODE_ORDER.indexOf(requested))
+  reason = ''
+  for (const mode of modes) {
+    if (!processingModeUnlocked(state, mode)) continue
+    const { batch, fuel, rate, cooling: points } = PROCESSING_MODES[mode]
+    let copies = moneyMin(limit, periods * batch)
+    let triggered = moneyToCount(copies.div(batch).ceil())
+    let boosted = batch > 1 ? triggered - Number(copies.mod(batch).eq(1)) : 0
+    let fuelCost = ZERO
+    const coolingNeeded = points * (1 - coolingDiscount)
+    const extra = Math.max(0, coolingNeeded - freeCooling)
+    const needsDiscount = points > freeCooling + cooling.remaining + EPS
+    if (boosted > 0) {
+      if (extra > cooling.remaining + EPS) {
+        reason ||= '冷却不足'
+        continue
       }
+
+      const power = money(rate).times(craftTime(recipe, derived)).times(ONE.minus(discount))
+      const baseFuel = unit[fuel] ?? ZERO
+      fuelCost = copies.minus(triggered).times(power)
+      const stock = available(fuel)
+      if (fuelCost.plus(baseFuel.times(copies)).gt(stock)) {
+        reason ||= '动力不足'
+        if (periods === 1) continue
+        // 长离线先结算可支付的完整加速批，再用剩余触发和库存按 1× 补货。
+        const fullCost = baseFuel.times(batch).plus(power.times(batch - 1))
+        boosted = moneyToCount(moneyMin(copies.div(batch).floor(), stock.div(fullCost).floor()))
+        if (!boosted) continue
+        const boostedCopies = money(boosted * batch)
+        fuelCost = power.times(boosted * (batch - 1))
+        let normal = moneyMin(limit.minus(boostedCopies), periods - boosted)
+        if (baseFuel.gt(0)) {
+          normal = moneyMin(normal, stock.minus(fuelCost).div(baseFuel).floor().minus(boostedCopies))
+        }
+        copies = boostedCopies.plus(normal)
+        triggered = boosted + moneyToCount(normal)
+      }
+      cooling.remaining = Math.max(0, cooling.remaining - extra)
+      cooling.used[station] = Math.max(freeCooling, coolingNeeded)
     }
+    const materials = Object.fromEntries(Object.entries(unit).map(([res, cost]) => [res, cost.times(copies)]))
+    return { ...common, mode, batch, copies, materials, fuel, fuelCost, triggered, cooling: boosted ? coolingNeeded : 0,
+      coolingBatches: needsDiscount ? boosted : 0, reason }
   }
-  return plan
 }
 
-export function processingFuelReserve(state, derived, res) {
-  let batch = ZERO
-  for (const recipe of CRAFTS) if (RECIPE_STATIONS[recipe.id] && isProcessingCraft(state, derived, recipe.id) &&
-    maxCraftable(state, derived, recipe.id) > 0 && canProcessCraft(state, derived, recipe)) {
-    batch = moneyMax(batch, craftCost(derived, recipe)[res] ?? ZERO)
-  }
-  return autoCraftReserve(state, derived, res).plus(batch)
+export function processingPlan(state, derived) {
+  const cooling = craftCoolingBudget(derived)
+  return Object.fromEntries(activeAutoRecipes(state, derived)
+    .map(recipe => [recipe.id, timedCraftQuote(state, derived, recipe, cooling)]))
 }
 
-export function processingWeight(state, recipeId) {
-  const value = state.settings.craftWeights?.[recipeId]
-  return Number.isFinite(value) ? clamp(value, 1, 100) : 1
-}
-
-/**
- * 自动制作的进度与余量（界面用）：
- *   on      是否在自动做
- *   step    单件耗时（秒）
- *   wait    距离下一件还有多少秒
- *   made    本轮已经做了几份
- *   canMake 按当前材料与仓储余量还能做几份
- */
+/** 自动加工界面展示下一批等待时间、可成交份数和估算流量。 */
 export function autoCraftStatus(state, derived, recipeId, plan = processingPlan(state, derived)) {
   const recipe = CRAFT_MAP[recipeId]
-  const timer = (state.craftTimers && state.craftTimers[recipeId]) || null
+  const timer = state.craftTimers?.[recipeId]
   const step = autoCraftTime(recipe, derived)
-  const out = {
-    on: isProcessingCraft(state, derived, recipeId),
+  const quote = plan[recipeId]
+  const on = !!quote
+  const perMinute = on ? 60 / step * moneyToCount(quote.copies) : 0
+  const cost = recipe ? craftCost(derived, recipe) : {}
+  const protectedInputs = quote?.reason.startsWith('保留') ? Object.entries(cost).map(([res, needed]) => {
+    const have = state.resources[res] ?? ZERO
+    const reserve = autoCraftReserve(state, derived, res)
+    return { res, have, cost: needed, reserve, available: moneyMax(ZERO, have.minus(reserve)),
+      deficit: moneyMax(ZERO, needed.plus(reserve).minus(have)) }
+  }).filter(input => input.deficit.gt(0) && input.have.gte(input.cost)) : []
+  return {
+    on, step, wait: on ? Math.min(step, timer?.wait ?? step) : 0,
+    made: timer?.made || 0,
     orderRemaining: state.craftOrders?.[recipeId]?.remaining || 0,
     orderPaused: state.craftOrders?.[recipeId]?.paused === true,
-    step,
-    wait: 0,
-    made: (timer && timer.made) || 0,
-    canMake: 0,
+    canMake: maxCraftable(state, derived, recipeId),
+    ready: quote?.copies.gt(0) ?? false,
+    target: craftTarget(state, derived, recipeId),
+    cost,
+    perMinute,
+    outputPerMinute: quote ? quote.yieldPerCopy.times(perMinute) : ZERO,
+    protectedInputs,
+    line: quote?.station ? quote : null,
+    reason: quote?.reason || '可运行',
   }
-  if (!recipe) return out
-  const line = plan[recipeId]
-  out.line = line || null
-  const nominalSpeed = line?.requested || 1
-  if (line) out.step = craftTime(recipe, derived) / (line.speed || nominalSpeed)
-  if (out.on) out.wait = line
-    ? Math.max(0, craftTime(recipe, derived) - (timer?.t || 0)) / (line.speed || nominalSpeed)
-    : Math.max(0, step - ((timer && timer.t) || 0))
-  out.canMake = maxCraftable(state, derived, recipeId)
-  out.ready = out.canMake > 0 && canProcessCraft(state, derived, recipe) && (!line || line.speed > 0)
-  out.target = craftTarget(state, derived, recipeId)
-  const costs = craftCost(derived, recipe)
-  out.cost = costs
-  out.perMinute = out.on && out.ready ? 60 / out.step : 0
-  out.outputPerMinute = money(out.perMinute).times(craftYield(derived, recipe))
-  const missing = Object.entries(costs).filter(([res, cost]) => !atLeast(state.resources[res] ?? ZERO, cost))
-    .map(([res]) => resourceName(res))
-  out.protectedInputs = Object.entries(costs).map(([res, amount]) => {
-    const have = state.resources[res] ?? ZERO, cost = money(amount)
-    const reserve = autoCraftReserve(state, derived, res)
-    return { res, have, cost, reserve, available: moneyMax(ZERO, have.minus(reserve)),
-      deficit: moneyMax(ZERO, cost.plus(reserve).minus(have)) }
-  }).filter(row => atLeast(row.have, row.cost) && !atLeast(row.have.minus(row.cost), row.reserve))
-  out.reason = !hasCraftOrder(state, derived, recipeId) && out.target.gt(0) &&
-      (state.resources[recipe.out] ?? ZERO).gte(out.target)
-    ? '目标已达 · 暂停'
-    : atLeast(state.resources[recipe.out] ?? ZERO, derived.max[recipe.out] ?? MONEY_INFINITY) ? '成品满仓 · 暂停'
-    : missing.length ? `缺${missing.join('、')} · 等待供料`
-    : out.protectedInputs.length ? `保留${out.protectedInputs.map(row => resourceName(row.res)).join('、')} · 暂停`
-    : !canProcessCraft(state, derived, recipe) ? '保留材料 · 暂停'
-    : line && line.capacity <= 0 ? '工位停用或维护断供'
-    : line && line.speed <= 0 ? '等待加工容量'
-    : '可运行'
-  return out
 }
 
 export function canAutoCraft(state, derived, recipe) {
@@ -280,10 +263,8 @@ export function processingBottleneck(state, derived, recipeId, plan = processing
     const usable = moneyMax(ZERO, moneyAvailable(state.resources[res] ?? ZERO, autoCraftReserve(state, derived, res)))
     return { res, deficit, seconds: deficit.gt(0) ? moneyToNumber(usable.div(deficit)) : Infinity }
   }).filter(input => input.deficit.gt(EPS))
-  const line = plan[recipeId]
-  const reason = !status.on ? '待启用自动' : !status.ready ? status.reason
-    : line?.speed + EPS < line?.requested ? line.mode !== 'normal' && line.powerReason !== '驱动就绪' ? line.powerReason : '工位容量限制'
-    : inputs.length ? '上游供料不足，正在消耗库存' : '按当前速限运行'
+  const reason = !status.on ? '待启用自动' : !status.ready || status.line?.reason ? status.reason
+    : inputs.length ? '上游供料不足，正在消耗库存' : '按当前批量运行'
   return { reason, inputs }
 }
 
@@ -294,27 +275,17 @@ export function processingBottleneck(state, derived, recipeId, plan = processing
 export function computeAutoCraftDrain(state, derived) {
   const drain = {}
   const plan = processingPlan(state, derived)
-  for (const recipe of CRAFTS) {
-    if (!isProcessingCraft(state, derived, recipe.id)) continue
-    if (atLeast(state.resources[recipe.out] ?? ZERO, derived.max[recipe.out] ?? MONEY_INFINITY)) continue
-    if (!canProcessCraft(state, derived, recipe)) continue
-    const line = plan[recipe.id]
-    if (line && line.speed <= 0) continue
-    const per = line ? craftTime(recipe, derived) / line.speed : autoCraftTime(recipe, derived)
-    const cost = craftCost(derived, recipe)
-    for (const [res, rate] of Object.entries(line?.powerDrain || {})) if (rate.gt(0)) {
+  for (const [id, quote] of Object.entries(plan)) {
+    if (!quote.copies.gt(0)) continue
+    const recipe = CRAFT_MAP[id]
+    const interval = autoCraftTime(recipe, derived)
+    for (const [res, amount] of Object.entries(quote.materials)) {
       drain[res] ||= []
-      drain[res].push({ kind: 'autoCraft', id: recipe.id, label: '动力·' + recipe.name, count: 0, value: rate.negated() })
+      drain[res].push({ kind: 'autoCraft', id, label: '加工·' + recipe.name, count: 0, value: amount.div(interval).negated() })
     }
-    for (const res in cost) {
-      if (!drain[res]) drain[res] = []
-      drain[res].push({
-        kind: 'autoCraft',
-        id: recipe.id,
-        label: '加工·' + recipe.name,
-        count: 0,
-        value: money(cost[res]).div(per).negated(),
-      })
+    if (quote.fuelCost.gt(0)) {
+      drain[quote.fuel] ||= []
+      drain[quote.fuel].push({ kind: 'autoCraft', id, label: '动力·' + recipe.name, count: 0, value: quote.fuelCost.div(interval).negated() })
     }
   }
   return drain

@@ -76,7 +76,7 @@ export const KARMA_PERKS = [
     needs: {},
   },
   {"id":"constructionLineage","name":"营造法统","glyph":"营","baseCost":120,"growth":2,"max":5,"effect":{"buildingPriceReduction":0.002},"needs":{"ascensions":1},"desc":"地面建筑涨价率每级降低0.002，最低1.05；含灵能阶段，不含小界。"},
-  {"id":"artisanLegacy","name":"百工传承","glyph":"百","baseCost":40,"growth":1.8,"max":5,"effect":{"stationCapacityRatio":0.05},"needs":{"bestRealm":4},"desc":"六类既有工位容量比例每级+5%，不赠基础工位。"},
+  {"id":"artisanLegacy","name":"百工传承","glyph":"百","baseCost":40,"growth":1.8,"max":5,"effect":{"stationFuelDiscount":0.02},"needs":{"bestRealm":4},"desc":"六类工位的自动加工动力费用每级降低2%。"},
   {"id":"powerCalibration","name":"灵枢调校","glyph":"灵","baseCost":60,"growth":1.8,"max":5,"effect":{"productionEnergyDiscount":0.02},"needs":{"bestRealm":7},"desc":"五类高阶生产设施灵能维护每级减少2%，最多10%。"},
   {"id":"worldMaterialThrift","name":"仙材节用","glyph":"仙","baseCost":80,"growth":1.8,"max":5,"effect":{"worldBuildingDiscount":0.02},"needs":{"worldBlueprint":true},"desc":"小界采集、承载及专属设施建设材料每级减少2%，不含维护和配方。"},
   {"id":"refinementInsight","name":"祭器心得","glyph":"祭","baseCost":30,"growth":1.8,"max":5,"effect":{"refineInsightDiscount":0.03},"needs":{"bestRealm":4},"desc":"法宝祭炼灵机费用每级减少3%，不减炼成或其他材料。"},

@@ -150,7 +150,6 @@ onBeforeUnmount(clearHighlight)
         </template>
         <div v-if="entry.stage === 1" class="small dim">灵能阶段 · 改造清零重建；关闭仅停止运行。</div>
         <div v-if="meta.secondaryBase" class="tip-row"><span>每矿工每座天然灵石</span><span>{{ fmtAmount(meta.secondaryBase * 3600) }}/小时；有效矿工 {{ fmt(derived.discipleJobWeights?.miner || 0) }}</span></div>
-        <div v-if="meta.nurseryCapacity" class="tip-row"><span>育草工位实际容量</span><span>{{ fmt(derived.processingCapacity?.nursery || 0) }}</span></div>
 
         <div class="tip-section">效果（{{ meta.effects?.storage ? '新建每座定额' : '每座基础值' }}<template v-if="count">；括号为当前合计</template><template v-else>；建成后生效</template>）</div>
         <div v-if="meta.effects?.storage" class="small dim">仓储已含针对本建筑的工艺强化与旧档保留容量；资源总仓容比例另计。</div>

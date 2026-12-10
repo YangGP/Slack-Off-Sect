@@ -4,7 +4,7 @@ import { serialize } from '../src/game/save.js'
 import { syncDisciples, cultivationRequired } from '../src/data/disciples.js'
 import { setGameContext, economyDetailsEnabled } from '../src/game/context.js'
 import { RESOURCES } from '../src/data/resources.js'
-import { CRAFT_MAP, craftTime, craftCost } from '../src/data/crafts.js'
+import { CRAFT_MAP, autoCraftTime, craftCost } from '../src/data/crafts.js'
 import { CONFIG } from '../src/data/config.js'
 import * as E from '../src/game/engine.js'
 import { powerFixture } from './power-scenarios.mjs'
@@ -178,9 +178,9 @@ export function runOfflineChecks(ok) {
     for (const [id, timer] of Object.entries(state.craftTimers)) {
       const recipe = CRAFT_MAP[id]
       if (!recipe) continue
-      assert.ok(timer.t >= 0 && timer.t <= craftTime(recipe, derived) + 1e-9, `${id} 只保留一份待完成量`)
+      assert.ok(timer.wait >= 0 && timer.wait <= autoCraftTime(recipe, derived) + 1e-9, `${id} 倒计时最多到下一批`)
     }
-    assert.ok(report.industryRounds <= report.segments * CONFIG.OFFLINE_INDUSTRY_ROUNDS, '工业分配轮数有界')
+    assert.ok(report.industryRounds <= report.segments, '工业分配轮数有界')
     assert.ok(report.huntBatches <= report.segments, '猎杀批次数有界')
     return { state, derived, report, before }
   }
@@ -197,105 +197,22 @@ export function runOfflineChecks(ok) {
   assert.ok(day.report.huntBatches >= 8, `24 小时自动猎杀持续走批量快进（实际 ${day.report.huntBatches} 批）`)
   ok('24 小时离线不增加分段数：计算量与离线时长无关，且工业与猎杀持续工作', true)
 
-  // 工业批量：多轮只重分配同一段真实时间，任一条线累计加工不得超过「工位速度 × 段长」。
   {
-    for (const seconds of [10, 60, 450]) {
-      const state = longOfflineFixture(startAt)
-      state.autoCraft = { sawPlank: true }
-      state.resources.plank = E.money(0)
-      const derived = E.createDerived()
-      setGameContext(state, { now: () => startAt, random: () => 0.5 })
-      E.recompute(state, derived)
-      const speed = E.processingPlan(state, derived).sawPlank.speed
-      const step = craftTime(CRAFT_MAP.sawPlank, derived)
-      const before = state.craftTimers.sawPlank?.t || 0
-      E.runIndustrialCraftBatch(state, derived, seconds)
-      const timer = state.craftTimers.sawPlank
-      const processing = timer.made * step + timer.t - before
-      // 原料与仓容都充足：应当用满这段时间，且一份不多。
-      assert.ok(processing <= speed * seconds + 1e-9, `工业累计加工不超过时间预算：${seconds}s（${processing} > ${speed * seconds}）`)
-      assert.ok(processing >= speed * seconds - 1e-9, `足量原料下用满时间预算：${seconds}s（${processing} < ${speed * seconds}）`)
-      assert.ok(timer.t >= 0 && timer.t <= step + 1e-9, '只保留一份待完成量')
-    }
-    ok('工业多轮只重分配同一段真实时间，不重复发放时长', true)
-  }
-
-  // 原料与动力共用同一份库存预算：同一资源既是耗料又是超载动力时，不得先发货后截零。
-  {
-    const overloaded = () => {
-      const state = longOfflineFixture(startAt)
-      state.autoCraft = { condenseLiquid: true }
-      state.settings.processingModes.condensation = 'overload'
-      state.settings.autoCraftSpeeds.condenseLiquid = 10
-      state.resources.qi = E.money(900)
-      state.resources.spiritLiquid = E.money(0)
-      const derived = E.createDerived()
-      setGameContext(state, { now: () => startAt, random: () => 0.5 })
-      E.recompute(state, derived)
-      return { state, derived }
-    }
-    const { state, derived } = overloaded()
-    const line = E.processingPlan(state, derived).condenseLiquid
-    const recipe = CRAFT_MAP.condenseLiquid
-    const cost = craftCost(derived, recipe)
-    const step = craftTime(recipe, derived)
-    E.runIndustrialCraftBatch(state, derived, 1000)
-    const made = state.craftTimers.condenseLiquid.made
-    const available = E.money(900)
-    const spent = available.minus(state.resources.qi)
-    const minimumFuel = line.powerDrain.qi.times(step).div(line.speed).times(made)
-    assert.ok(!state.resources.qi.isNegative(), '灵气不为负')
-    assert.ok(made > 0 && E.moneyEq(state.resources.spiritLiquid, E.craftYield(derived, recipe).times(made)), '产出与份数一致')
-    assert.ok(cost.qi.times(made).plus(minimumFuel).lte(available.plus('1e-9')),
-      `已完成份数的原料与最低动力都付得起（需 ${cost.qi.times(made).plus(minimumFuel)}，有 900）`)
-    assert.ok(spent.lte(available.plus('1e-9')), '原料与动力合计不超过可用量')
-    // 动力与原料都耗尽后停线：不再扣动力、不再积攒进度。
-    const qiAfter = state.resources.qi
-    const progressAfter = state.craftTimers.condenseLiquid.t
-    E.runIndustrialCraftBatch(state, derived, 1000)
-    assert.ok(state.resources.qi.eq(qiAfter) && state.craftTimers.condenseLiquid.t === progressAfter,
-      '缺料且无动力时停线，不继续扣动力或积攒进度')
-    // 自动保留量不能被后置的动力扣除穿透。
-    const { state: reserved, derived: rd } = overloaded()
-    reserved.settings.craftReserves = { qi: E.money(400) }
-    E.recompute(reserved, rd)
-    E.runIndustrialCraftBatch(reserved, rd, 1000)
-    assert.ok(E.moneyGte(reserved.resources.qi, E.money(400).minus('1e-9')), `自动保留量不被穿透（剩 ${reserved.resources.qi}）`)
-    ok('原料与超载动力共用同一份库存预算，保留量不被穿透', true)
-  }
-
-  // 不足一份的燃料也必须限制新增进度；已有进度已付费，不能再次收费。
-  {
-    for (const reserve of [0, 400]) {
-      for (const prepaidFraction of [0, 0.5]) {
-        const state = longOfflineFixture(startAt)
-        state.autoCraft = { sawPlank: true }
-        state.resources.plank = E.money(0)
-        state.resources.wood = E.money(100000)
-        state.resources.qi = E.money(1).plus(reserve)
-        state.settings.craftReserves = { qi: E.money(reserve) }
-        state.settings.processingModes.woodwork = 'overload'
-        state.settings.autoCraftSpeeds.sawPlank = 10
-        const derived = E.createDerived()
-        setGameContext(state, { now: () => startAt, random: () => 0.5 })
-        E.recompute(state, derived)
-        const line = E.processingPlan(state, derived).sawPlank
-        const step = craftTime(CRAFT_MAP.sawPlank, derived)
-        const before = step * prepaidFraction
-        state.craftTimers.sawPlank = { t: before, made: 0 }
-        assert.ok(line.powerDrain.qi.gt(0), '夹具确实启用了超载动力')
-        E.runIndustrialCraftBatch(state, derived, 1000)
-        const timer = state.craftTimers.sawPlank
-        const newWork = timer.made * step + timer.t - before
-        const fuel = line.powerDrain.qi.times(newWork).div(line.speed)
-        const spent = E.money(1).plus(reserve).minus(state.resources.qi)
-        assert.equal(timer.made, 0, '临界燃料不足以完成一份')
-        assert.ok(newWork > 0 && fuel.lte(E.money(1).plus('1e-9')), '新增进度受可用燃料约束')
-        assert.ok(E.moneyGte(state.resources.qi, E.money(reserve).minus('1e-9')), '未完成进度不穿透保留量')
-        assert.ok(spent.minus(fuel).abs().lt('1e-9'), '只对新增进度付费且足额付清')
-      }
-    }
-    ok('临界燃料限制未完成进度，保留量和已付进度均正确', true)
+    const state = longOfflineFixture(startAt)
+    state.autoCraft = { condenseLiquid: true }
+    state.settings.processingModes.condensation = 'overload'
+    state.settings.craftReserves = { qi: E.money(400) }
+    state.resources.qi = E.money(900)
+    state.resources.spiritLiquid = E.ZERO
+    const derived = E.createDerived(), recipe = CRAFT_MAP.condenseLiquid
+    E.recompute(state, derived)
+    const interval = autoCraftTime(recipe, derived)
+    E.runAutoCraft(state, derived, 1000, { aggregate: true })
+    const timer = state.craftTimers.condenseLiquid
+    assert.ok(timer.wait >= 0 && timer.wait <= interval + 1e-9, '合并执行后只保留下批倒计时')
+    assert.ok(state.resources.qi.gte(400), '合并原料与动力的扣款后保留量仍生效')
+    assert.ok(state.resources.spiritLiquid.eq(E.craftYield(derived, recipe).times(timer.made)), '实际产出与本轮份数一致')
+    ok('长离线批量同时遵守触发次数和材料保留', true)
   }
 
   const strained = longRun(8 * 3600, state => {

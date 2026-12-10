@@ -82,14 +82,14 @@ export function planWorlds(state, derived, seconds = 1) {
   const plan = productionBudget(state, derived, dt, base)
   if (!base.length) return { ...plan, branches: {}, base }
   const work = processingPlan(state, derived)
-  const positiveWork = id => (work[id]?.speed || 0) > 0
-  const condensationDemand = ['condenseLiquid', 'condenseCrystal'].reduce((sum, id) =>
-    sum + (positiveWork(id) ? (work[id].requested || 0) / (1 + (derived.craftSpeedByRecipe[id] || 0)) : 0), 0)
+  const positiveWork = id => work[id]?.copies.gt(0) ?? false
+  const needsCondensationCooling = ['condenseLiquid', 'condenseCrystal']
+    .some(id => positiveWork(id) && work[id].reason === '冷却不足')
   const support = {}, branches = {}
   for (const f of WORLD_FACILITIES.filter(f => f.branch)) {
     const row = plan.rows.find(r => r.world.id === f.world)
     const settings = state.worlds?.[f.world]?.facilities?.[f.id]
-    const target = f.id === 'spiritHub' ? condensationDemand > (derived.processingCapacity.condensation || 0) + 1e-9
+    const target = f.id === 'spiritHub' ? needsCondensationCooling
       : f.id === 'marrowFurnace' ? positiveWork(settings?.recipe)
         : f.id === 'boundaryStele' ? plan.rows.some(r => r.brick.gt(0) && r.duration > 0)
           : WORLD_LIVING_TARGETS.some(id => (derived.expenseSources.qiEnergy || []).some(e => e.id === id && e.value.lt(0)))
@@ -99,8 +99,8 @@ export function planWorlds(state, derived, seconds = 1) {
     const effect = amount.gt(0) ? money(limit).times(hourly).div(hourly.plus(f.q50)).toNumber() : 0
     branches[f.id] = { amount, effect, world: f.world, recipe: settings?.recipe || null,
       reason: !facilityRunning(state, f.id) ? '支援关闭' : !row || !row.gross.gt(0) ? '驻守或供给不足'
-        : !target ? f.id === 'spiritHub' && condensationDemand > 0 ? '凝聚容量已满足当前速限' : '没有可运行的目标' : '支援就绪' }
-    if (f.id === 'spiritHub') support.condensationCapacity = effect
+        : !target ? '没有需要支援的配方' : '支援就绪' }
+    if (f.id === 'spiritHub') support.condensationCoolingDiscount = effect
     if (f.id === 'marrowFurnace') { support.alchemySpeed = effect; support.alchemyRecipe = settings?.recipe }
     if (f.id === 'boundaryStele') support.worldBrickDiscount = effect
     if (f.id === 'cooperativeArray') support.livingEnergyDiscount = effect
@@ -152,20 +152,12 @@ export function beginWorldSegment(state, derived, seconds) {
   segments.set(state, { plan, support: plan.support, seconds, paid: false, work: { spiritHub: 0, marrowFurnace: 0 } })
 }
 
-/** 记录真实工位运行时长；只用于返还未使用的分流，不能生成额外物资。 */
-export function recordWorldWork(state, seconds, plan) {
-  const frame = segments.get(state)
-  if (!frame || !(seconds > 0)) return
-  if (['condenseLiquid', 'condenseCrystal'].some(id => plan[id]?.speed > 0)) frame.work.spiritHub += seconds
-  const recipe = frame.support.alchemyRecipe
-  if (recipe && plan[recipe]?.speed > 0) frame.work.marrowFurnace += seconds
-}
-
-export function recordWorldBatchWork(state, times) {
+/** 只为成功结算且用到支援的批次确认分流费用。 */
+export function recordWorldBatchWork(state, recipeId, seconds, supportedCoolingSeconds) {
   const frame = segments.get(state)
   if (!frame) return
-  frame.work.spiritHub += Math.max(times.condenseLiquid || 0, times.condenseCrystal || 0)
-  frame.work.marrowFurnace += times[frame.support.alchemyRecipe] || 0
+  if (supportedCoolingSeconds > 0) frame.work.spiritHub += supportedCoolingSeconds
+  if (frame.support.alchemyRecipe === recipeId) frame.work.marrowFurnace += seconds
 }
 
 export function endWorldSegment(state, derived) {

@@ -4,19 +4,17 @@ import { computed, reactive, ref } from 'vue'
 import { state, derived, actions, highlightCost, clearHighlight } from '@/game/store'
 import { CRAFTS, craftCost } from '@/data/crafts'
 import { CRAFT_GROUPS, craftGroup, craftDisplayOrder } from '@/data/craftPresentation'
-import { BUILDING_MAP } from '@/data/buildings'
-import { PROCESSING_STATIONS } from '@/data/industry'
+import { PROCESSING_STATIONS, RECIPE_STATIONS, PROCESSING_MODES, processingModeUnlocked } from '@/data/industry'
 import { isCraftUnlocked, autoCraftStatus, maxCraftableMoney, craftYield, craftTarget, isProgressionVisible, isCostRevealed, processingPlan, processingBottleneck, craftAdvice } from '@/game/engine'
 import { describeNeeds } from '@/game/effectsText'
 import { fmt, fmtPercent, fmtStock, fmtCost } from '@/game/format'
-import { ZERO, MONEY_INFINITY, money, moneyGte, moneyGt, moneyLt, moneySum, moneyToCount, moneyToRatio } from '@/game/decimal'
+import { ZERO, MONEY_INFINITY, money, moneyGte, moneyGt, moneyLt, moneyToCount, moneyToRatio } from '@/game/decimal'
 import { enough as enoughOf } from '@/game/pricing'
 import { resourceName } from '@/data/resources'
 import { CONFIG } from '@/data/config'
 import { CALENDAR } from '@/data/calendar'
 import HoverTip from './HoverTip.vue'
 import CostRows from './CostRows.vue'
-import CraftSpeedSelect from './CraftSpeedSelect.vue'
 import StableSelect from './StableSelect.vue'
 
 const props = defineProps({ compact: Boolean })
@@ -25,14 +23,13 @@ const FILTERS = computed(() => [{ id: 'all', name: '全部' },
   { id: 'auto', name: '已选自动' }])
 // 旧存档的基础／进阶筛选回落到全部，不修改存档结构。
 const filter = computed(() => FILTERS.value.some(f => f.id === state.ui.craftFilter) ? state.ui.craftFilter : 'all')
-const modeOptions = computed(() => [{ value: 'normal', label: '普通' },
-  ...(derived.autoCraftSpeedUnlocked ? [{ value: 'overload', label: '灵气超载' }] : []),
-  ...(derived.energyCraftUnlocked ? [{ value: 'energy', label: '灵能驱动' }] : [])])
+const modeOptions = computed(() => Object.entries(PROCESSING_MODES)
+  .filter(([id]) => processingModeUnlocked(state, id))
+  .map(([value, { batch }]) => ({ value, label: batch + '×' })))
 const reserveOptions = [0, 10, 20, 30, 50].map(value => ({ value, label: `${value}% 仓储` }))
 // 库存每帧刷新；编辑中的草稿不能被尚未提交的库存目标覆盖。
 const targetDrafts = reactive({})
 const reserveDrafts = reactive({})
-const weightDrafts = reactive({})
 const advice = ref(null)
 const adviceReserves = ref([])
 const adviceTargets = ref([])
@@ -71,20 +68,13 @@ function applyAdvice() {
   adviceNotice.value = ''
 }
 const plan = computed(() => processingPlan(state, derived))
-const stationRows = computed(() => PROCESSING_STATIONS.map(station => {
-  const lines = Object.values(plan.value).filter(line => line.station === station.id)
-  const first = lines[0]
-  return {
-    ...station,
-    capacity: derived.processingCapacity[station.id] || 0,
-    used: lines.reduce((sum, line) => sum + line.work, 0),
-    boost: first?.boost || 0,
-    mode: first?.mode || 'normal',
-    powerReason: first?.powerReason || '',
-    // 动力消耗是金额：逐条求和走 moneySum，不能用原生加法。
-    drain: moneySum(lines.flatMap(line => Object.values(line.powerDrain))),
-  }
-}).filter(station => station.capacity > 0 || allRows.value.some(row => row.autoStatus.line?.station === station.id)))
+const stationRows = computed(() => PROCESSING_STATIONS
+  .filter(station => allRows.value.some(row => RECIPE_STATIONS[row.meta.id] === station.id)))
+
+function stationMode(id) {
+  const selected = state.settings.processingModes[id]
+  return processingModeUnlocked(state, selected) ? selected : 'normal'
+}
 
 /** 每秒金额 → 每分钟文本；出项（负数）取正后另走 expensePerMinute。 */
 function perMinute(value) {
@@ -92,10 +82,6 @@ function perMinute(value) {
 }
 function expensePerMinute(value) {
   return fmt(money(value ?? ZERO).negated().times(60))
-}
-/** 金额 × 每分钟次数（自动产线的投入展示） */
-function perMinuteCost(value, perMinuteCount) {
-  return fmt(money(value).times(perMinuteCount))
 }
 /** 制作进度是金额域的小数余量，转百分比前先夹到 [0,1] */
 function progressPercent(value) {
@@ -122,12 +108,6 @@ function reserveText(id) {
   return (state.settings.craftReserves?.[id] ?? ZERO).toString()
 }
 
-function updateWeight(id, event) {
-  actions.setCraftWeight(id, event.target.value)
-  delete weightDrafts[id]
-  event.target.value = String(state.settings.craftWeights[id] || 1)
-}
-
 /** 批量快捷：按「材料能做出的份数」取比例 */
 const BATCHES = [
   { frac: 0.25, label: '¼料' },
@@ -135,7 +115,7 @@ const BATCHES = [
   { frac: 1, label: '全部' },
 ]
 
-const displayRecipes = [...CRAFTS].sort((a, b) => craftDisplayOrder(a) - craftDisplayOrder(b))
+const displayRecipes = CRAFTS.filter(recipe => !recipe.manualOnly).sort((a, b) => craftDisplayOrder(a) - craftDisplayOrder(b))
 const unlockedRecipes = computed(() => displayRecipes.filter(c => isCraftUnlocked(state, c)))
 const allRows = computed(() =>
   unlockedRecipes.value.filter(c => !props.compact || state.settings.quickCrafts.includes(c.id)).map((c) => {
@@ -189,19 +169,10 @@ const locked = computed(() =>
 )
 
 function prioritySelected(row) {
-  return row.autoStatus.line ? row.autoStatus.line.weight > 1 : state.settings.autoCraftPriority === row.meta.id
+  return state.settings.autoCraftPriority === row.meta.id
 }
 function prioritize(row) {
-  if (row.autoStatus.line) actions.setCraftWeight(row.meta.id, prioritySelected(row) ? 1 : 3)
-  else actions.setSetting('autoCraftPriority', row.meta.id)
-}
-function capacityAdvice(row) {
-  const line = row.autoStatus.line
-  const reason = bottlenecks.value[row.meta.id]?.reason
-  if (!line || !['工位容量限制', '等待加工容量', '工位停用或维护断供'].includes(reason)) return ''
-  const station = PROCESSING_STATIONS.find(station => station.id === line.station)
-  const names = Object.keys(station?.buildings || {}).map(id => BUILDING_MAP[id]?.name || id).join('、')
-  return line.capacity <= 0 ? `${line.name}未供给，请检查${names}的启用与维护` : `工位不足，可扩建${names}`
+  actions.setSetting('autoCraftPriority', row.meta.id)
 }
 
 function updateTarget(id, event) {
@@ -287,29 +258,20 @@ const condenseStatus = computed(() => {
           <button class="btn" :disabled="!advice.targets.length || !(adviceReserves.length || adviceTargets.length)" @click="applyAdvice">应用所选建议</button>
           <button class="btn" @click="refreshAdvice(); adviceNotice = ''">刷新建议</button>
         </section>
+        <div v-if="modeOptions.length > 1" class="processing-overview small" aria-label="工位批量">
+          <div>
+            <span>工位批量</span>
+            <span class="dim">冷却 {{ fmt(derived.processingCoolingCapacity) }} 点</span>
+          </div>
+          <div v-for="station in stationRows" :key="station.id">
+            <span>{{ station.name }}</span>
+            <StableSelect :label="station.name + '批量'" :model-value="stationMode(station.id)"
+              :options="modeOptions" @update:model-value="actions.setProcessingMode(station.id, $event)" />
+          </div>
+        </div>
         <details class="craft-advanced">
           <summary>高级设置</summary>
           <div class="small dim">当前境界加工速度 ×{{ fmt(derived.craftSpeed) }}</div>
-      <details v-if="!compact && derived.industrial" class="processing-overview small" aria-label="加工工位容量">
-        <summary>工位与动力</summary>
-        <div v-for="station in stationRows" :key="station.id">
-          <span>{{ station.name }}</span>
-          <span :class="station.capacity > 0 ? 'dim' : 'warn'">使用 {{ fmt(station.used) }} / {{ fmt(station.capacity + station.boost) }} 容量<span v-if="station.boost">（动力增加 {{ fmt(station.boost) }}）</span></span>
-          <label v-if="derived.autoCraftSpeedUnlocked || derived.energyCraftUnlocked">驱动
-            <StableSelect :label="`${station.name}驱动方式`" :model-value="station.mode" :options="modeOptions" @update:model-value="actions.setProcessingMode(station.id, $event)" />
-          </label>
-          <span v-if="!station.drain.isZero()" class="dim">动力消耗 {{ perMinute(station.drain) }} {{ state.settings.processingModes[station.id] === 'energy' ? '灵能' : '灵气' }}/分</span>
-          <span v-if="station.mode !== 'normal'" class="dim">{{ station.powerReason }}<template v-if="!station.boost"> · 普通加工</template></span>
-        </div>
-        <div>
-          <HoverTip label="动力与冷却"><template #tip>
-              <p>普通工位自然散热，晶核阵提供冷却回路；《冷凝换热》提升回路容量。</p>
-              <p>超载与灵能驱动最多增加一倍基础容量，共用冷却回路；仅额外加工耗动力，每容量秒耗10灵气或0.1灵能。提高自动速限才能使用额外容量。</p>
-              <p>缺料、仓满或负荷低于基础容量时不耗加工动力；灵能枢另有维持费。</p>
-            </template></HoverTip>
-          <span class="dim">冷却容量 {{ fmt(derived.processingCoolingCapacity) }} · 灵能供能容量 {{ fmt(derived.processingPowerCapacity) }}</span>
-        </div>
-      </details>
       <div v-if="!compact && state.buildings.polarizeArray?.count" class="processing-overview small" aria-label="双极供料状态">
         <div><HoverTip label="双极分流"><template #tip><p>正负灵子同时分流，任一侧满仓时只补下游实际用量；断供则降载。</p></template></HoverTip> · 负荷 {{ fmtPercent(derived.buildingSupply.polarizeArray || 0) }}</div>
         <div v-for="id in ['yangParticle', 'yinParticle', 'qiEnergy']" :key="id"><span>{{ resourceName(id) }} {{ fmtStock(state.resources[id]) }} / {{ fmtStock(derived.max[id]) }}</span><span class="dim">产出 {{ perMinute(derived.rates[id]) }}/分 · 设施消耗 {{ expensePerMinute(derived.expense[id]) }}/分</span></div>
@@ -344,33 +306,23 @@ const condenseStatus = computed(() => {
           <span class="dim"> → </span><span class="good">{{ resourceName(row.meta.out) }} {{ fmt(row.yield) }}</span>
           <span v-if="derived.craftBonusByResource[row.meta.out]" class="dim"> · 专业加成 +{{ fmtPercent(derived.craftBonusByResource[row.meta.out]) }}</span>
         </div>
-        <details v-if="!compact && (row.autoStatus.line || derived.autoCraftSpeedUnlocked)" class="craft-detail small">
-          <summary>高级设置</summary>
-          <div class="craft-settings">          <CraftSpeedSelect v-if="!compact && derived.autoCraftSpeedUnlocked"
-            :name="row.meta.name" :speed="derived.autoCraftSpeeds[row.meta.id]"
-            @change="actions.setAutoCraftSpeed(row.meta.id, $event)" />
-          <label v-if="!compact && row.autoStatus.line" class="small">分配权重
-            <input class="qty" type="number" min="1" max="100" step="1"
-              :aria-label="`${row.meta.name}加工分配权重`" :value="weightDrafts[row.meta.id] ?? row.autoStatus.line.weight"
-              @input="weightDrafts[row.meta.id] = $event.target.value" @change="updateWeight(row.meta.id, $event)" />
-          </label>
-</div>
-          <div v-if="row.autoStatus.line" class="processing-line" :data-processing="row.meta.id">
-          <span>{{ row.autoStatus.line.name }} · 容量分配 {{ fmtPercent(row.autoStatus.line.share) }}</span>
-          <span :class="row.autoStatus.on && !row.autoStatus.ready ? 'warn' : 'dim'">{{ row.autoStatus.on ? (row.autoStatus.ready ? '运行中' : row.autoStatus.reason) : '自动未启用' }}</span>
-          <span>当前节拍产出 {{ fmt(row.autoStatus.outputPerMinute) }} {{ resourceName(row.meta.out) }}/分</span>
-          <span class="dim">投入：<template v-for="(amount, res, index) in row.cost" :key="res"><template v-if="index">、</template>{{ resourceName(res) }} {{ perMinuteCost(amount, row.autoStatus.perMinute) }}/分</template></span>
-          <span class="dim">瓶颈：{{ bottlenecks[row.meta.id].reason }}</span>
-          <span v-for="input in (row.autoStatus.reason.startsWith('保留') ? row.autoStatus.protectedInputs : [])" :key="`protected-${input.res}`" class="dim">
-            {{ resourceName(input.res) }}现有{{ fmtStock(input.have) }}，保留{{ fmtStock(input.reserve) }}，本次需{{ fmtStock(input.cost) }}，可用{{ fmtStock(input.available) }}，尚缺{{ fmtStock(input.deficit) }}
-          </span>
-          <span v-if="row.autoStatus.on && row.autoStatus.ready && bottlenecks[row.meta.id].inputs.length" class="dim">供料缺口：<template v-for="(input, index) in bottlenecks[row.meta.id].inputs" :key="input.res"><template v-if="index">；</template>{{ resourceName(input.res) }} {{ perMinute(input.deficit) }}/分，库存约 {{ fmt(input.seconds / 60) }} 分</template></span>
+        <details v-if="!compact && row.autoStatus.line" class="craft-detail small">
+          <summary>批量与用料</summary>
+          <div class="processing-line" :data-processing="row.meta.id">
+            <span>{{ row.autoStatus.line.name }} · 每 {{ fmt(row.autoStatus.step) }} 秒，最多 {{ row.autoStatus.line.batch }} 份</span>
+            <span v-if="row.autoStatus.line.reason" class="dim">{{ row.autoStatus.line.reason }}</span>
+            <span v-for="(amount, res) in row.autoStatus.line.materials" :key="res" class="dim">
+              {{ resourceName(res) }} {{ fmtCost(amount) }}／批
+            </span>
+            <span v-if="row.autoStatus.line.fuelCost.gt(0)" class="dim">
+              动力 {{ fmtCost(row.autoStatus.line.fuelCost) }} {{ resourceName(row.autoStatus.line.fuel) }}／批
+            </span>
           </div>
         </details>
         <div v-if="!compact" class="craft-status small">
           <span v-if="row.auto && !state.settings.autoCraftOn && !row.autoStatus.on" class="warn">总开关已暂停</span>
           <span v-else-if="row.autoStatus.on && row.autoStatus.ready" class="good">
-            {{ row.autoStatus.orderRemaining && !row.autoStatus.orderPaused ? '订单加工中' : '自动中' }} · 下一份 {{ row.autoStatus.wait.toFixed(1) }}秒
+            {{ row.autoStatus.orderRemaining && !row.autoStatus.orderPaused ? '订单加工中' : '自动中' }} · 下一批 {{ row.autoStatus.wait.toFixed(1) }}秒
           </span>
           <span v-else-if="row.autoStatus.on" class="small warn">{{ row.autoStatus.reason }}</span>
           <span v-if="row.autoStatus.on && row.autoStatus.reason.startsWith('保留')" class="dim">
@@ -384,8 +336,7 @@ const condenseStatus = computed(() => {
           </span>
           <span v-if="!row.autoStatus.on && !(row.auto && !state.settings.autoCraftOn) && !(row.meta.id === 'condenseLiquid' && derived.autoCondenseLiquidUnlocked)" class="dim">{{ outputFull(row) ? '成品满仓' : row.affordable ? '可制作' : '材料不足' }}</span>
           <span v-if="row.autoStatus.on && row.autoStatus.ready" class="dim">{{ fmt(row.autoStatus.outputPerMinute) }} {{ resourceName(row.meta.out) }}/分</span>
-          <span v-if="row.autoStatus.on && row.autoStatus.line && capacityAdvice(row)" class="warn">{{ capacityAdvice(row) }}</span>
-          <span v-else-if="row.autoStatus.on && row.autoStatus.ready && bottlenecks[row.meta.id]?.inputs.length" class="warn">供料不足，正在消耗库存</span>
+          <span v-if="row.autoStatus.on && row.autoStatus.ready && bottlenecks[row.meta.id]?.inputs.length" class="warn">供料不足，正在消耗库存</span>
           <span v-if="!compact && yieldBonus(row)" class="dim"> · 小数累积 {{ progressPercent(row.progress) }}</span>
           <span v-if="row.autoStatus.orderRemaining" :class="row.autoStatus.orderPaused ? 'warn' : 'dim'">订单剩余 {{ row.autoStatus.orderRemaining }} 份{{ row.autoStatus.orderPaused ? ' · 已暂停' : '' }}</span>
         </div>
@@ -472,7 +423,7 @@ const condenseStatus = computed(() => {
             <div v-if="compact" class="tip-row">
               <span class="k">状态</span>
               <span class="v" :class="row.autoStatus.on && !row.autoStatus.ready ? 'warn' : 'dim'">
-                <template v-if="row.autoStatus.on">{{ row.autoStatus.ready ? '自动中 · 下一份 ' + row.autoStatus.wait.toFixed(1) + '秒' : row.autoStatus.reason }}</template>
+                <template v-if="row.autoStatus.on">{{ row.autoStatus.ready ? '自动中 · 下一批 ' + row.autoStatus.wait.toFixed(1) + '秒' : row.autoStatus.reason }}</template>
                 <template v-else-if="row.meta.id === 'condenseLiquid' && derived.autoCondenseLiquidUnlocked">{{ condenseStatus }}</template>
                 <template v-else>{{ outputFull(row) ? '成品满仓' : row.affordable ? '可制作' : '材料不足' }}</template>
                 <template v-if="row.autoStatus.orderRemaining"> · 订单剩余 {{ row.autoStatus.orderRemaining }} 份{{ row.autoStatus.orderPaused ? ' · 已暂停' : '' }}</template>
@@ -492,7 +443,7 @@ const condenseStatus = computed(() => {
             <div v-if="derived.craftTargetsUnlocked" class="craft-auto-note">达到目标后暂停，用掉后补回；0 表示不限。手动制作不受限制，一份制作的加成可能超过目标。</div>
             <div class="tip-row">
               <span class="k">节奏</span>
-              <span class="v">每 {{ fmt(row.autoStatus.step) }} 秒 1 份</span>
+              <span class="v">每 {{ fmt(row.autoStatus.step) }} 秒，最多 {{ row.autoStatus.line?.batch ?? 1 }} 份</span>
             </div>
             <div class="tip-row">
               <span class="k">还能做</span>

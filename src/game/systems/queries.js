@@ -1,7 +1,7 @@
 import { atLeast } from '../numbers'
 import { ZERO, money, moneyGt, moneyMax, moneyToNumber } from '../decimal'
 import { RESOURCES } from '@/data/resources'
-import { CRAFTS, craftCost, craftTime, autoCraftTime } from '@/data/crafts'
+import { CRAFTS, craftCost, autoCraftTime } from '@/data/crafts'
 import { isCraftUnlocked } from './core'
 import { craftYield, isProcessingCraft, processingPlan } from './craftingRules'
 
@@ -44,10 +44,9 @@ export function timeToAfford(state, derived, resId, need, depth = 0, path = new 
     }
     if (isProcessingCraft(state, derived, recipe.id)) {
       const line = processingPlan(state, derived)[recipe.id]
-      const speed = line ? line.speed || Math.min(line.capacity, derived.autoCraftSpeeds[recipe.id] || 1) * (1 + (derived.craftSpeedByRecipe[recipe.id] || 0)) : 0
-      // 秒数是 Number 域：份数算完后才转，超出范围正好是「等不到」。
-      const perCopy = line ? speed > 0 ? craftTime(recipe, derived) / speed : Infinity : autoCraftTime(recipe, derived)
-      wait += moneyToNumber(copies.times(perCopy))
+      const interval = autoCraftTime(recipe, derived)
+      const first = Math.min(interval, state.craftTimers?.[recipe.id]?.wait ?? interval)
+      wait += first + moneyToNumber(copies.div(line?.batch ?? 1).ceil().minus(1).times(interval))
     }
     best = Math.min(best, wait)
   }

@@ -98,7 +98,7 @@ export function karmaShopBonuses(state) {
     deathKeepBonus: 0,
     researchInsightDiscount: 0,
     buildingPriceReduction: 0,
-    stationCapacityRatio: 0,
+    stationFuelDiscount: 0,
     productionEnergyDiscount: 0,
     worldBuildingDiscount: 0,
     refineInsightDiscount: 0,

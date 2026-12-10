@@ -38,8 +38,8 @@ try {
   derived.buildingSupply.spiritLockArray = 0.01
   state.buildings.spiritLockArray = { count: 1, on: true }
   assert.equal(rows('spiritLockArray').find(row => row.label === '灵气 产出').total, '+0.15%')
-  state.buildings.quietGarden = { count: 1, on: true, power: 'energy' }
-  assert.equal(rows('quietGarden').find(row => row.label === '宜居度').total, '+22.40')
+  state.buildings.mansion = { count: 1, on: true, power: 'energy' }
+  assert.equal(rows('mansion').find(row => row.label === '宜居度').total, '+6.40')
   state.buildings.quarry = { count: 2, on: true }
   const oreRow = () => rows('quarry').find(row => row.label === '矿工 额外产出')
   assert.match(oreRow().value, /玄铁 \+0\.02\/秒·人（需《探矿术》）/)

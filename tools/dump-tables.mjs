@@ -81,8 +81,8 @@ const effects = (e) => {
   if (e.consumeRatio) out.push(`消耗 −${pct(e.consumeRatio)}`)
   if (e.craftBonus) out.push(`制作 +${pct(e.craftBonus)}`)
   if (e.craftBonusByResource) for (const [id, value] of Object.entries(e.craftBonusByResource)) out.push(`${res(id)}制作 +${pct(value)}`)
-  if (e.processingCapacityRatio) for (const [id, value] of Object.entries(e.processingCapacityRatio)) out.push(`${PROCESSING_STATION_MAP[id]?.name || id}容量 +${pct(value)}（金丹起）`)
-  if (e.processingPowerCapacity) out.push(`加工供能容量 +${e.processingPowerCapacity}`)
+  if (e.processingFuelDiscount) for (const [id, value] of Object.entries(e.processingFuelDiscount)) out.push(`${PROCESSING_STATION_MAP[id]?.name || id}动力费用 −${pct(value)}`)
+  if (e.processingCoolingBonus) out.push(`加工冷却 +${e.processingCoolingBonus}`)
   if (e.processingCoolingRatio) out.push(`晶核阵冷却容量 +${pct(e.processingCoolingRatio)}`)
   if (e.craftSpeedByRecipe) for (const [id, value] of Object.entries(e.craftSpeedByRecipe)) out.push(`${CRAFTS.find(c => c.id === id)?.name || id}加工效率 +${pct(value)}（金丹起）`)
   if (e.craftCostReduction) for (const [id, value] of Object.entries(e.craftCostReduction)) out.push(`${CRAFTS.find(c => c.id === id)?.name || id}每份耗料 −${pct(value)}（保留小数）`)
@@ -101,7 +101,6 @@ const effects = (e) => {
   if (e.offlineHours) out.push(`离线 +${e.offlineHours}h`)
   if (e.karmaRatio) out.push(`仙缘产出乘区固定 +${pct(e.karmaRatio)}`)
   if (e.autoCraft) out.push('自动制作')
-  if (e.autoCraftSpeedControl) out.push('自动速限1/2/5/10倍（受工位约束）')
   if (e.autoCondenseLiquid) out.push('节气满仓自动凝液（需凝气化液）')
   if (e.discipleTraining) out.push('解锁弟子服丹与个人护道')
   if (e.autoTalentJobs) out.push('按岗位专长自动分工（弟子页可暂停）')
@@ -209,7 +208,8 @@ emit('秒数为自动加工基础间隔；实际间隔除以境界加工速度�
 emit('| 配方 | id | 基础产出 | 花费 | 基础秒数 | 解锁 |')
 emit('| --- | --- | --- | --- | --- | --- |')
 for (const c of CRAFTS) {
-  emit(`| ${c.name} | \`${c.id}\` | ${res(c.out)} ×${c.amount} | ${cost(c.cost)} | ${c.time} | ${c.unlocked ? '初始' : needs(c.needs)} |`)
+  const unlock = c.manualOnly ? '猎杀页合成' : c.unlocked ? '初始' : needs(c.needs)
+  emit(`| ${c.name} | \`${c.id}\` | ${res(c.out)} ×${c.amount} | ${cost(c.cost)} | ${c.manualOnly ? '—' : c.time} | ${unlock} |`)
 }
 
 emit('\n## A.8 境界\n')
@@ -277,22 +277,20 @@ emit('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
   }
 }
 
-emit('\n## 工业加工工位（金丹起）\n')
-emit('容量按启用设施及维护供给缩放，再乘设备容量升级；同工位配方按1～100权重分配，默认同权重。达到自动速限的配方不占剩余容量，缺料、满仓、达标会释放工位。每份耗时另受境界与加工效率影响；手动制作及节气满仓凝液不占常驻工位。\n')
-emit('| 工位 | 基础容量来源 | 共用配方 |')
-emit('| --- | --- | --- |')
+emit('\n## 自动加工工位\n')
+emit('各配方按自己的间隔执行。工位选择1×、2×、5×或10×加工批量，到点统一扣料和入库。\n')
+emit('| 工位 | 共用档位的配方 |')
+emit('| --- | --- |')
 for (const station of PROCESSING_STATIONS) {
-  const source = Object.entries(station.buildings).map(([id, amount]) => `${bname(id)}每座${Math.round(amount * 1000) / 1000}`).join('、')
-  const base = station.baseUpgrade ? `《${uname(station.baseUpgrade)}》提供1；` : ''
   const recipes = CRAFTS.filter(c => RECIPE_STATIONS[c.id] === station.id).map(c => c.name).join('、')
-  emit(`| ${station.name} | ${base}${source} | ${recipes} |`)
+  emit(`| ${station.name} | ${recipes} |`)
 }
 emit('\n## 灵能生产阶段\n')
 emit('同类阶段切换清零数量，不退款、不自动重建。下表是高阶首座基础价；永久造价／涨价率权益另外应用。每座灵能维护随供给缩放，无灵气档。\n')
 emit('| 原ID | 高阶形态 | 首座基础价 | 涨价率 | 满供效果 | 灵能/小时 | 专业前置（另需炼虚与灵能营造） |')
 emit('| --- | --- | --- | --- | --- | --- | --- |')
 for (const [id, p] of Object.entries(PRODUCTION_STAGES)) {
-  const extra = p.secondaryBase ? `每矿工每座灵石${p.secondaryBase}/秒` : p.nurseryCapacity ? `每座育草容量${p.nurseryCapacity}` : ''
+  const extra = p.secondaryBase ? `每矿工每座灵石${p.secondaryBase}/秒` : ''
   emit(`| \`${id}\` | ${p.name} | ${cost(p.cost)} | ${p.priceRatio} | ${[effects(p.effects), extra, p.upkeep ? '维护' + cost(p.upkeep) + '/秒' : ''].filter(Boolean).join('；')} | ${Math.round(p.upkeepEnergy * 3600000) / 1000} | ${p.upgrades.map(uname).join('、')} |`)
 }
 emit('\n## 小界专属设施\n')

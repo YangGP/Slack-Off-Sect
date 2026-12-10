@@ -17,7 +17,7 @@ export function powerFixture({ chains = 1, mode = 'qi', core = false, gathering 
     state.buildings.lumberYard = { count: 1, on: true, stage: 1 }
   }
   if (homes) {
-    for (const id of ['mansion', 'caveDwelling', 'quietGarden', 'trialTower', 'ancestorHall', 'grotto', 'spiritLockArray', 'heavenTower', 'karmaPool']) {
+    for (const id of ['mansion', 'caveDwelling', 'trialTower', 'ancestorHall', 'grotto', 'spiritLockArray', 'heavenTower', 'karmaPool']) {
       state.buildings[id] = { count: 1, on: true, power: mode }
     }
     // Material maintenance is deliberately financed; only energy is under test.
@@ -49,7 +49,7 @@ export function measurePower(options = {}, seconds = 600) {
   }
   return { ...options, seconds, energyBefore, energy: s.resources.qiEnergy, fullSeconds, minSupply,
     output: d.rates.qiEnergy, maintenance: E.money(d.maintenance.qiEnergy), qiDraw: E.money(d.maintenance.qi),
-    capacity: d.processingPowerCapacity, coreSupply: d.upgradeSupply.energyCore ?? null,
+    capacity: d.processingCoolingCapacity, coreSupply: d.upgradeSupply.energyCore ?? null,
     gatheringSupply: d.buildingSupply.lumberYard ?? null,
     housing: d.maxDisciples, energyDecay: E.money(s.resources.qiEnergy).times(0.005) }
 }

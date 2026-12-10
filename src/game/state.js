@@ -64,13 +64,13 @@ export function createInitialState(now = Date.now()) {
      */
     treasureLevels: {},
     /**
-     * 自动制作的计时：{ 配方id: { t, made } }
-     *   t    距离下一份已经攒了多久（秒，最多攒到单件耗时，不会爆发）
+     * 自动制作的计时：{ 配方id: { wait, made } }
+     *   wait  距离下一次加工还有多少秒
      *   made 这一轮自动做了几份（界面显示用）
      */
     craftTimers: {},
     craftOrders: {},
-    industryVersion: 1,
+    batchCraftVersion: 1,
     qiLiquidVersion: 2,
     alchemyProgressionVersion: 1,
     legacyNineTurnPill: false,
@@ -157,8 +157,6 @@ export function createInitialState(now = Date.now()) {
       autoBreakthroughCap: 'sect',
       // 适用人选：'focus' 仅重点名单（默认）／'all' 全部弟子
       autoBreakthroughScope: 'focus',
-      autoCraftSpeeds: {},
-      craftWeights: {},
       processingModes: {},
       offlineProgress: true,
       // 匿名平衡统计：关闭后立即停止发送，不补发。
@@ -181,6 +179,7 @@ export function createInitialState(now = Date.now()) {
       skillFilter: 'all',
       craftFilter: 'all',
       collapsedResourceGroups: {},
+      huntResourceVisibility: {},
     },
   }
 }
@@ -277,7 +276,7 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     state.craftProgress = {}
     state.craftTimers = {}
     state.craftOrders = {}
-    state.industryVersion = 1
+    state.batchCraftVersion = 1
     state.warehouseCapacityVersion = WAREHOUSE_CAPACITY_VERSION
     state.legacyWarehouseCounts = { depot: 0, mysticVault: 0 }
     state.warehouseMergeVersion = STORAGE_MERGE_VERSION

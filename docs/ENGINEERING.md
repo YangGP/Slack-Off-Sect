@@ -10,7 +10,7 @@
 
 所有原生下拉框统一由`StableSelect`渲染，覆盖弟子筛选／培养预算、炼制优先项／驱动／速限、猎杀间隔、外交和小界。组件比较值、选项和属性快照，相同内容不重写DOM；鼠标、触摸或键盘操作期间固定快照，确认、失焦或取消后同步最新状态。原生选择值按选项原类型回传，支持数字、字符串和空占位；失效选项不提交，动作拒绝后恢复真实值。弟子人数等实时统计留在栏外，炼制优先列表只依赖配方资格，不依赖库存和倒计时。tooltip继续在下拉操作期间暂停；不为修复下拉刷新暂停游戏主循环。
 
-建筑效果的资源条目由`describeEffects`和`describeJobEffects`携带`resource`标识，`BuildingButton`按`view.visibleResources`过滤每座效果；全局效果、职位开放和工位容量保留。过滤只影响展示，不改效果结算；合计仍按相同标签对应原始总效果。新增资源效果时沿用资源标识，避免按中文文案判断解锁。
+建筑效果的资源条目由`describeEffects`和`describeJobEffects`携带`resource`标识，`BuildingButton`按`view.visibleResources`过滤每座效果；全局效果、职位开放和加工冷却仍可展示。过滤只影响展示，不改效果结算；合计仍按相同标签对应原始总效果。新增资源效果时沿用资源标识，避免按中文文案判断解锁。
 
 `UpgradeTable`中已炼成法宝与可参悟技艺同用名称、花费、操作三列，等级和供能状态显示在名称旁；法宝不再重复出现在已参悟折叠里。tooltip当前效果按实际祭炼倍率与供能比例计算，下一等级预览按满供倍率计算，均使用`describeEffects`的结构化行，不拼成一段文案。`unlockRows`按每栋建筑、每个配方和每项参悟分行；列表摘要`unlockText`仍按分类合并。
 
@@ -28,7 +28,7 @@ tooltip条件使用独立`tip-section`和逐条`tip-condition`，正文左对齐
 
 推进模拟可用`npm run balance -- 72 0 12345`固定种子跑自然路线，或`npm run balance -- 72 0 12345 industry`隔离破境失败以验证产业链；后者不用于报告自然通关速度。`npm run check:industry`运行可控负荷对照，供料及大仓储为测试夹具，不是自然开局。
 
-动力与冷却：`processingPlan`统一计算基础工位、供能和冷却分配，`runIndustrialCraft`按下一次出货或动力耗尽时刻推进。动力连续扣费不写入`expense`，只写入自动加工流量显示，避免tick重复收费；常规维护费仍由供给计算及tick支付。动力保留量另加可开工配方的一份同种原料。偏极阵在维护供给迭代中按两侧剩余仓容与下游耗料取最低负荷。`processingModes`设置通过专用动作验证与归一化，保存偏好但研究门槛每世重判。
+动力与冷却由定时批次决定。到期时按固定批量档位报价，动力与同种原料合并检查库存和保护线。原料与动力的估算流量通过自动加工明细展示，实际消耗由加工动作扣款。偏极阵继续独立按两侧剩余仓容和下游用量确定负荷。
 
 ## 分层与数据流
 
@@ -68,7 +68,7 @@ tooltip条件使用独立`tip-section`和逐条`tip-condition`，正文左对齐
 - **材料只减实际可用量**：维护与加工共用同一份库存预算，任一资源不出现负数，也不超过仓储（扩仓下调后遗留的超额旧库存仍可消费、不能继续增加）。
 - **历法直接推进完整 dt**，不穷举节气；跨季节的长段按覆盖时长加权（完整年份用全年平均，不足一年的两端按完整的季节区间累加），避免等距采样总命中同一季节，也不逐年循环。
 - **凝灵诀按跨过的节气数批量估算**：份数由节气触发次数与「现有灵气 + 段内净产能支撑几次满仓凝液」共同封顶，实际扣料与出货仍走 `settleCraftCopies`，遵守解锁、总开关、保留量与库存目标。
-- **自动加工批量化**：非工业配方复用按节拍算出份数的批量路径；工业配方每段只做 `CONFIG.OFFLINE_INDUSTRY_ROUNDS`（2）轮「冻结工位分配 → 按剩余真实时间算出份数」，不按成品份数循环；多轮只是重分配**同一段**真实时间（每轮从剩余预算里取并扣掉实际用掉的时间），所以任一条线累计加工不超过「工位速度 × 段长」。原料与这一份自己的加工动力算作**同一份完整代价**，按配方固定顺序从同一份库存里贪心分配，并额外为留下的小数进度预留一份动力；动力另受「至少留住一批」的保留量约束。因此不会先发货后截零，自动保留量也不会被后置动力穿透；缺料与满仓时小数进度最多保留一份待完成量，恢复在线后不会倾泻整段欠账。
+- **自动加工批量化**：在线与短离线共用按到期时间排序的结算，长离线每段按配方合并已到期次数。材料、保留、仓容与动力预算在入库前一起校验。段内使用近似的料流、冷却分配及动力降档，保留下一批倒计时，跳过的时点不积攒欠账。
 - **灵能用闭式解**：段内按 `dE/dt = 产出 − 逸散` 的解析解结算（稳态 ≈ 产出 ÷ 逸散率）并受仓储限制，不先把整段产出入库再整体衰减。
 - **弟子与人口**：修炼、停留、调息按段累计；口粮按段内有效口粮与供给比例折算；断粮与拥挤流失按 `次数 × 概率` 一次估出人数（拥挤用一次抽签的批量期望），既不让长段只走一人，也不逐 25/60 秒抽签。
 - **猎杀走模块离线钩子**（`advanceOffline`）：正式加载／首次推进入口先重算有效仓容，由注册表 `prepareModules` 调用模块 `prepare`，按旧 v1/v2 快照结算一次并恢复岗位，再重算后开始任何生产；旧档关闭标记不再生效，normalize／rehydrate 不抽随机数、不发奖。周期推进按 `floor((elapsed + dt) / interval)` 计算次数，同时受实际信符与队伍资格封顶；队伍共用 `resolveHuntTeam`，所选加成弟子优先、普通弟子按期望贡献补足。长离线沿用分段经济预算，在自动猎杀节拍上扣费、结算伤亡与掉落，并让恢复的弟子重新归队。小数直接入库，不生成尾段任务或积压欠账。
@@ -129,13 +129,13 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 | globalMult、realmMult、karmaMult、ratio、jobRatio、bonus | 倍率与来源拆分 |
 | buildingSupply | 带维护费设施的运行比例 |
 | craftBonus、craftBonusByResource、craftSpeed | 制作收益及自动节拍 |
-| industrial、processingCapacity、craftSpeedByRecipe、craftCostReduction | 金丹工业模式、设备容量、加工效率与节料 |
+| industrial、processingCoolingCapacity、craftSpeedByRecipe、craftCostReduction | 金丹专业效率门槛、加工冷却、加工效率与节料 |
 | disasterGuard、disasterGuardByResource | 通用与指定资源防灾 |
 | autoCraftUnlocked、autoCondenseUnlocked、craftTargetsUnlocked、daoAutomation | 自动加工、凝石、库存目标与道果统筹 |
 
-口粮和维护按expense结算，自动加工逐份扣料。展示收支统一调用resourceFlow计入当前自动耗料，不能将它重复并入expense。来源明细相加应与对应速率一致。
+口粮和维护按expense结算，自动加工逐批扣料。展示收支统一调用resourceFlow计入当前自动耗料，不能将它重复并入expense。来源明细相加应与对应速率一致。
 
-工业工位与配方映射在data/industry.js维护。processingPlan只读取状态，按可运行配方及分配权重分配设备容量；runIndustrialCraft推进至下一份完成时刻后重分配。craftCost是所有实际制作支付及展示费用的统一入口。craftTimers.t在工业模式记录基础加工秒数；industryVersion=1避免旧高速计时重复迁移。settings.craftWeights随偏好保留，normalizeState过滤未知配方、非整数及范围外权重。
+工位与配方映射由 `data/industry.js` 维护。`timedCraftQuote` 在实际扣款与预览中复用。新存档用 `craftTimers[id].wait` 记录到下一批的剩余秒数，`batchCraftVersion` 使旧完成比例、速限、权重与驱动设置只清理一次。
 
 ## 后续内容重构的旧档策略
 

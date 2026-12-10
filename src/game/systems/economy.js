@@ -151,7 +151,7 @@ export function applyEffects(ef, mult, targets, src) {
       acc.craftBonusByResource[res] = (acc.craftBonusByResource[res] || 0) + value * mult
     }
   }
-  for (const field of ['processingCapacityRatio', 'craftSpeedByRecipe', 'craftCostReduction']) {
+  for (const field of ['processingFuelDiscount', 'craftSpeedByRecipe', 'craftCostReduction']) {
     if (!ef[field]) continue
     acc[field] ||= {}
     for (const [id, value] of Object.entries(ef[field])) acc[field][id] = (acc[field][id] || 0) + value * mult
@@ -170,14 +170,12 @@ export function applyEffects(ef, mult, targets, src) {
   if (ef.offlineHours) acc.offlineHours += ef.offlineHours * mult
   if (ef.karmaRatio) acc.karmaRatio += ef.karmaRatio * mult
   if (ef.autoCraft) acc.autoCraftUnlocked = true
-  if (ef.autoCraftSpeedControl) acc.autoCraftSpeedUnlocked = true
   if (ef.autoCondenseLiquid) acc.autoCondenseLiquidUnlocked = true
-  if (ef.energyCraft) acc.energyCraftUnlocked = true
   if (ef.discipleTraining) acc.discipleTrainingUnlocked = true
   if (ef.autoTalentJobs) acc.autoTalentJobsUnlocked = true
   if (ef.recruitMode) acc.recruitModeUnlocked = true
   if (ef.autoDiscipleBreakthrough) acc.autoDiscipleBreakthroughUnlocked = true
-  for (const field of ['processingPowerCapacity', 'processingCoolingRatio']) {
+  for (const field of ['processingCoolingBonus', 'processingCoolingRatio']) {
     if (ef[field]) acc[field] = (acc[field] || 0) + ef[field] * mult
   }
   if (ef.prod) {
@@ -282,7 +280,6 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     offlineHours: CONFIG.OFFLINE_CAP_HOURS,
     karmaRatio: 0,
     autoCraftUnlocked: false,
-    autoCraftSpeedUnlocked: false,
     autoCondenseLiquidUnlocked: false,
     discipleTrainingUnlocked: false,
     autoTalentJobsUnlocked: false,
@@ -743,28 +740,18 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   derived.craftBonus = acc.craftBonus
   derived.craftBonusByResource = acc.craftBonusByResource
   derived.industrial = state.realm >= 4
-  derived.processingCapacityRatio = { ...(acc.processingCapacityRatio || {}) }
-  for (const station of PROCESSING_STATIONS) derived.processingCapacityRatio[station.id] = (derived.processingCapacityRatio[station.id] || 0) + perks.stationCapacityRatio
-  derived.processingCapacityRatio.condensation = (derived.processingCapacityRatio.condensation || 0) + (support.condensationCapacity || 0)
+  derived.processingFuelDiscount = Object.fromEntries(PROCESSING_STATIONS.map(({ id }) =>
+    [id, Math.min(1, (acc.processingFuelDiscount?.[id] || 0) + perks.stationFuelDiscount)]))
+  derived.condensationCoolingDiscount = support.condensationCoolingDiscount || 0
   derived.craftSpeedByRecipe = { ...(acc.craftSpeedByRecipe || {}) }
   for (const id of ['recordDaoNote', 'compileDaoTreatise', 'drawArrayDiagram']) derived.craftSpeedByRecipe[id] = (derived.craftSpeedByRecipe[id] || 0) + perks.knowledgeCraftSpeed
   if (support.alchemyRecipe) derived.craftSpeedByRecipe[support.alchemyRecipe] = (derived.craftSpeedByRecipe[support.alchemyRecipe] || 0) + (support.alchemySpeed || 0)
   derived.craftCostReduction = acc.craftCostReduction || {}
-  derived.processingCapacity = Object.fromEntries(PROCESSING_STATIONS.map(station => {
-    let capacity = station.baseUpgrade && state.upgrades[station.baseUpgrade] ? 1 : 0
-    for (const [id, perBuilding] of Object.entries(station.buildings)) {
-      const entry = state.buildings[id]
-      if (entry?.on) capacity += entry.count * (supply[id] ?? 1) * (id === 'herbGarden' ? buildingMeta(state, id).nurseryCapacity ?? perBuilding : perBuilding)
-    }
-    return [station.id, capacity * (1 + (derived.processingCapacityRatio[station.id] || 0))]
-  }))
-  derived.energyCraftUnlocked = !!acc.energyCraftUnlocked
-  derived.processingPowerCapacity = acc.processingPowerCapacity || 0
   const crystalArray = state.buildings.crystalArray
   const coolingArrays = crystalArray?.on ? crystalArray.count * (supply.crystalArray ?? 1) : 0
   derived.processingCoolingRatio = acc.processingCoolingRatio || 0
-  derived.processingCoolingCapacity = Object.values(derived.processingCapacity).reduce((sum, n) => sum + n, 0) * CONFIG.PROCESSING_COOLING_CAPACITY_RATIO
-    + coolingArrays * 2 * (1 + (acc.processingCoolingRatio || 0))
+  derived.processingCoolingCapacity = CONFIG.PROCESSING_BASE_COOLING + (acc.processingCoolingBonus || 0)
+    + coolingArrays * 2 * (1 + derived.processingCoolingRatio)
   derived.huntSuccessBonus = acc.huntSuccessBonus
   derived.huntYieldBonus = acc.huntYieldBonus
   derived.huntCostReduction = acc.huntCostReduction
@@ -781,11 +768,6 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   derived.offlineHours = acc.offlineHours
   derived.daoAutomation = state.samsara?.automation === true || money(state.dao ?? ZERO).gte(1)
   derived.autoCraftUnlocked = acc.autoCraftUnlocked || derived.daoAutomation
-  derived.autoCraftSpeedUnlocked = acc.autoCraftSpeedUnlocked
-  derived.autoCraftSpeeds = Object.fromEntries(CRAFTS.map(recipe => {
-    const speed = state.settings.autoCraftSpeeds?.[recipe.id]
-    return [recipe.id, derived.autoCraftSpeedUnlocked && CONFIG.AUTO_CRAFT_SPEEDS.includes(speed) ? speed : 1]
-  }))
   derived.autoCondenseLiquidUnlocked = acc.autoCondenseLiquidUnlocked
   derived.discipleTrainingUnlocked = !!acc.discipleTrainingUnlocked
   derived.autoTalentJobsUnlocked = !!acc.autoTalentJobsUnlocked

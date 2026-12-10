@@ -64,7 +64,7 @@ export function discipleCultivationPreview(state, derived, ids, resource = 'pill
     result.reason = '无效的物品或数量'
     return result
   }
-  if (!derived.discipleTrainingUnlocked && !['innerCore', 'spiritCore'].includes(resource)) {
+  if (!derived.discipleTrainingUnlocked && item.requiresTraining !== false) {
     result.reason = '需先参悟《丹道育养》'
     return result
   }
@@ -116,8 +116,8 @@ export function feedDisciples(state, derived, ids, resource = 'pill', amount = 1
   })
 }
 
-/** 保留旧的单人内丹调用入口，实付统一走服丹规则。 */
-export function useCultivationItem(state, derived, id, resource = 'innerCore') {
+/** 单人服丹也使用同一套结算。 */
+export function useCultivationItem(state, derived, id, resource = 'beastEssencePill') {
   return feedDisciples(state, derived, [id], resource, 1).applied > 0
 }
 

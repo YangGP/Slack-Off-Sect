@@ -245,10 +245,10 @@ export const TREASURES = [
     kind: 'treasure',
     cost: { steel: 12, crystal: 25, spiritArtifact: 3, stone: 10400 },
     refine: { insight: 8000 }, // 祭炼要打坐参悟：炼成只花材料，祭炼才花灵机
-    desc: '持续消耗灵能的枢纽，专司供能：提供10单位加工供能容量。基础维持每秒消耗灵能0.1，加工加速按实际负荷耗能。供能容量与维持费随祭炼同比增长，断供或停用时失效。',
-    effects: { processingPowerCapacity: 10 },
+    desc: '枢纽解锁10×灵能驱动，运行时提供6点冷却。基础维护每秒消耗0.1灵能，冷却与维护费随祭炼增长，断供或停用时停止提供冷却。',
+    effects: { processingCoolingBonus: 6 },
     refineUnlocks: [
-      { level: 3, effects: { processingPowerCapacity: 4 }, desc: '枢纹再开一层，供能容量再 +4。' },
+      { level: 3, effects: { processingCoolingBonus: 2 }, desc: '枢纹再开一层，额外提供2点冷却。' },
     ],
     upkeep: { qiEnergy: 0.1 },
     needs: { upgrades: ['poweredProduction'] },

@@ -1,7 +1,7 @@
 import { huntInjurySeconds } from '@/data/samsara'
 import { withResourceAction } from '../../game/resourceObservation'
 import { setResourceValue } from '../../game/resourceObservation'
-import { HUNT, HUNT_FIELD_MAP, DEFAULT_HUNT_FIELD } from './data.js'
+import { HUNT, HUNT_FIELD_MAP, HUNT_RESOURCES, DEFAULT_HUNT_FIELD } from './data.js'
 import { JOBS } from '@/data/jobs'
 import { RESOURCE_MAP } from '@/data/resources'
 import { REALMS } from '@/data/realms'
@@ -291,6 +291,13 @@ export function isHuntUnlocked(state, fieldId) {
   if (!field || !state.upgrades?.wildHunting) return false
   if (activeOf(state, 'huntingCamp') <= 0) return false
   return state.realm >= field.entryRealm && (!field.perk || daoLevel(state, field.perk) > 0)
+}
+
+/** 退境或执符堂停用时，仍能处理已经获得的兽材。 */
+export function isHuntPageAvailable(state) {
+  return isModuleEnabled(state, 'hunting') && (isHuntUnlocked(state, DEFAULT_HUNT_FIELD) ||
+    HUNT_RESOURCES.some(({ id }) => state.seen?.[id] ||
+      (state.resources?.[id] ?? ZERO).gt(0) || (state.peak?.[id] ?? ZERO).gt(0)))
 }
 
 /** 信符余额（金额）：库存按金额域读取，返回 Decimal 供后续比较与运算。 */

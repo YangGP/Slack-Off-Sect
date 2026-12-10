@@ -10,7 +10,7 @@ const entries = map => Object.entries(map || {}).sort(([a], [b]) => a.localeComp
 
 /** 只在玩家预览／应用时计算；选中的保护值决定中层补货目标。 */
 export function craftAdvice(state, derived, reserveIds) {
-  const unlocked = CRAFTS.filter(c => isCraftUnlocked(state, c))
+  const unlocked = CRAFTS.filter(c => !c.manualOnly && isCraftUnlocked(state, c))
   const active = unlocked.filter(c => state.autoCraft[c.id] === true)
   const producers = new Set(unlocked.map(c => c.out))
   const reserves = state.settings.craftReserves || {}

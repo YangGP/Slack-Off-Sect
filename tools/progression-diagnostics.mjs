@@ -61,7 +61,6 @@ export function progressionDiagnostics(state, derived, { cost: selectedCost = nu
     selectedCost: Object.fromEntries(Object.entries(required).map(([id, amount]) => [id, num(amount)])),
     missing,
     orders: state.craftOrders,
-    powerCapacity: derived.processingPowerCapacity,
     coolingCapacity: derived.processingCoolingCapacity,
     modes: state.settings.processingModes,
   }

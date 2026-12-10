@@ -7,7 +7,6 @@ export const CONFIG = {
   REALM_PRODUCTION_BONUS_RATIO: 0.5,
   // 金丹后加工速度按境界倍率的平方根提升，保留加工设施的增产价值。
   CRAFT_SPEED_REALM_BASE: 2,
-  AUTO_CRAFT_SPEEDS: [1, 2, 5, 10],
   // 主循环每 100ms 跑一次，所有速率都以「每秒」为单位
   TICK_MS: 100,
   // 自动存档间隔
@@ -121,7 +120,7 @@ export const CONFIG = {
   UPKEEP_REDUCTION_CAP: 0.85,
   DISASTER_GUARD_CAP: 0.8,
   // 阵基冷却容量 = 全部工位容量之和的这个比例（晶核阵另加）
-  PROCESSING_COOLING_CAPACITY_RATIO: 0.25,
+  PROCESSING_BASE_COOLING: 2,
   // 时间推进：切片步长。短时长（在线补算、短暂离开）保持逐秒精确，与主循环逐 tick
   // 的结果完全一致：不超过 OFFLINE_EXACT_AFTER_SECONDS 的补算全部逐秒结算，
   // 其中无弟子、维护、加工和灵能逸散的稳定生产可用到 MAX_SLICE_SECONDS，
@@ -139,12 +138,6 @@ export const CONFIG = {
   OFFLINE_EXACT_AFTER_SECONDS: 60,
   /** 长离线的基础分段上限；另有初始有效增益的到期边界，步数上界与离线秒数无关。 */
   OFFLINE_MAX_SEGMENTS: 64,
-  /**
-   * 每个离线分段内允许的「工位/配方扫描」轮数上限。
-   * 一轮 = 冻结一次工位分配、按可用加工时间与燃料预算批量结算；空出的工位在下一轮或下一段再分配。
-   * 禁止按预计成品份数循环。
-   */
-  OFFLINE_INDUSTRY_ROUNDS: 2,
   MAX_STEP_SECONDS: 60,
   // 旧版订单兼容：单个配方未完成订单的份数上限
   CRAFT_ORDER_CAP: 1000000,

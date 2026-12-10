@@ -24,13 +24,13 @@ export const DISCIPLE_GROWTH = {
   cooldown: 60,
 }
 
-/** 每份修炼物品的基础修为；内丹沿用旧值，丹药药效为待校准的固定值。 */
+/** 每份修炼物品的基础修为；兽元丹与灵髓丹沿用合成原料的旧药效。 */
 export const CULTIVATION_ITEMS = [
   { id: 'pill', cultivation: 300 },
   { id: 'condensePill', cultivation: 7200 },
   { id: 'nineTurnPill', cultivation: 86400 },
-  { id: 'innerCore', cultivation: 1800 },
-  { id: 'spiritCore', cultivation: 43200 },
+  { id: 'beastEssencePill', cultivation: 1800, requiresTraining: false },
+  { id: 'spiritMarrowPill', cultivation: 43200, requiresTraining: false },
 ]
 
 /** 个人护道：按突破目标境界配置，下标即目标境界；材料与加成为试调值。 */

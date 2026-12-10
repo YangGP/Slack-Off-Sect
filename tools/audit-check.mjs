@@ -139,7 +139,7 @@ for (const row of specializationProbe.rows) {
     .minus(E.money(recipe.amount).times(yieldBonus)).abs().lt('1e-9'), `${row.id}: 手动增量仅来自明示的制作增产，纯效率不增加瞬发收益`)
   assert.ok(row.before.manual.output > 0, `${row.id}: 手动对照必须实际出货，不能比较两次拒绝`)
   assert.ok(row.after.output > row.before.output, `${row.id}: 富料自动加工必须有真实增量`)
-  assert.equal(row.before.work, row.after.work, `${row.id}: 效率不能伪造工位扩容`)
+  assert.equal(row.before.batchSize, row.after.batchSize, `${row.id}: 专业效率只改变执行间隔`)
   assert.ok(Object.keys(row.after.paid).length > 0, `${row.id}: 专精必须实际支付成本`)
 }
 

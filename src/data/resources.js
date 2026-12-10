@@ -431,7 +431,7 @@ export const RESOURCE_GROUPS = [
   { id: 'basic', name: '基础资源', resources: ['wood', 'rock', 'ore', 'herb', 'stone'] },
   { id: 'materials', name: '加工材料', resources: ['plank', 'cutStone', 'paper', 'steel', 'arrayBase', 'runeStone', 'spiritMortar', 'ironMortar', 'mithril', 'arcaneGold', 'crystalSilver', 'spiritLiquid', 'crystal', 'immortalHerb'] },
   { id: 'crafted', name: '丹符器物', resources: ['pill', 'condensePill', 'nineTurnPill', 'talisman', 'spiritTalisman', 'artifact', 'spiritArtifact', 'spiritTreasure'] },
-  { id: 'hunting', name: '猎杀物资', resources: ['beastHide', 'beastBone', 'innerCore', 'spiritCore', 'spiritFur', 'healingHerb', 'huntSupply', 'huntRecovery', 'huntCharm'] },
+  { id: 'hunting', name: '猎杀物资', resources: ['beastHide', 'beastBone', 'spiritFur', 'innerCore', 'spiritCore', 'beastEssencePill', 'spiritMarrowPill', 'healingHerb', 'huntSupply', 'huntRecovery', 'huntCharm'] },
   { id: 'worlds', name: '世界仙材', resources: ['heavenBrick', 'worldBeam', 'worldCore', 'clearMarrow', 'worldSand'] },
   { id: 'energy', name: '灵子与灵能', resources: ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'immortalForce', 'ascensionSeal'] },
 ]

@@ -1,10 +1,10 @@
-import { recordWorldWork, recordWorldBatchWork } from './worldRules'
-import { withResourceAction, setResourceValue } from '../resourceObservation'
-import { floorNumber, atLeast } from '../numbers'
-import { MONEY_INFINITY, ONE, ZERO, floorMoney, money, moneyAvailable, moneyMax, moneyMin, moneyToCount, moneyToNumber } from '../decimal'
-import { maxCraftable, maxCraftableMoney, materialCopiesMoney, isAutoCrafting, EPS, autoCraftReserve, craftTarget, canAutoCraft, processingPlan, processingFuelReserve, hasCraftOrder, canProcessCraft, clickGain, craftYield } from './craftingRules'
-import { CRAFT_MAP, CRAFTS, autoCraftTime, craftCost, craftTime } from '@/data/crafts'
-import { RECIPE_STATIONS, PROCESSING_STATIONS, PROCESSING_MODES } from '@/data/industry'
+import { recordWorldBatchWork } from './worldRules'
+import { withResourceAction } from '../resourceObservation'
+import { atLeast } from '../numbers'
+import { MONEY_INFINITY, ONE, ZERO, floorMoney, money, moneyAvailable, moneyMax, moneyMin, moneyToCount } from '../decimal'
+import { maxCraftable, maxCraftableMoney, materialCopiesMoney, activeAutoRecipes, isProcessingCraft, EPS, autoCraftReserve, craftTarget, craftCoolingBudget, timedCraftQuote, clickGain, craftYield } from './craftingRules'
+import { CRAFT_MAP, CRAFTS, autoCraftTime, craftCost } from '@/data/crafts'
+import { RECIPE_STATIONS, PROCESSING_STATION_MAP, processingModeUnlocked } from '@/data/industry'
 import { recompute } from './economy'
 import { addResource, isCraftUnlocked, clamp, payCost, pushLog } from './core'
 import { CONFIG } from '@/data/config'
@@ -68,262 +68,73 @@ export function addCraftGain(state, derived, recipe, gain, copies = ONE) {
 }
 
 export function setProcessingMode(state, derived, stationId, mode) {
-  return withResourceAction(state, { type: 'setProcessingMode', id: stationId, value: mode }, () => {
-    if (!derived.industrial || !PROCESSING_STATIONS.some(s => s.id === stationId) || !PROCESSING_MODES.includes(mode)) return false
-    if (mode === 'overload' && !derived.autoCraftSpeedUnlocked || mode === 'energy' && !derived.energyCraftUnlocked) return false
-    state.settings.processingModes ||= {}
-    state.settings.processingModes[stationId] = mode
-    recompute(state, derived)
-    return true
-
-  })
+  if (!Object.hasOwn(PROCESSING_STATION_MAP, stationId) || !processingModeUnlocked(state, mode)) return false
+  state.settings.processingModes ||= {}
+  state.settings.processingModes[stationId] = mode
+  recompute(state, derived)
+  return true
 }
 
-export function setCraftWeight(state, derived, recipeId, value) {
-  return withResourceAction(state, { type: 'setCraftWeight', id: recipeId, value }, () => {
-    if (!derived.industrial || !Object.hasOwn(RECIPE_STATIONS, recipeId) || !isCraftUnlocked(state, CRAFT_MAP[recipeId]) ||
-        !Number.isInteger(value) || value < 1 || value > 100) return false
-    state.settings.craftWeights ||= {}
-    state.settings.craftWeights[recipeId] = value
-    recompute(state, derived)
-    return true
+function settleTimedCraft(state, derived, lane, cooling, periods) {
+  const { recipe, timer, step } = lane
+  const quote = timedCraftQuote(state, derived, recipe, cooling, periods)
+  if (!quote.copies.gt(0)) return false
 
+  return withResourceAction(state, { type: 'timedCraft', id: recipe.id }, () => {
+    if (quote.fuelCost.gt(0)) {
+      quote.materials[quote.fuel] = (quote.materials[quote.fuel] ?? ZERO).plus(quote.fuelCost)
+    }
+    payCost(state, quote.materials)
+    addCraftGain(state, derived, recipe, quote.yieldPerCopy.times(quote.copies), quote.copies)
+    const copies = moneyToCount(quote.copies)
+    timer.made = Math.min(Number.MAX_SAFE_INTEGER, timer.made + copies)
+    if (quote.order) {
+      quote.order.remaining -= copies
+      if (quote.order.remaining <= 0) delete state.craftOrders[recipe.id]
+    }
+    recordWorldBatchWork(state, recipe.id, quote.triggered * step, quote.coolingBatches * step)
+    return true
   })
 }
 
 /**
- * 推进自动制作：每个勾了「自动」的配方，每 time 秒一份，材料或仓储不够就停在那儿等
- * （不会取消勾选 —— 材料一恢复就接着做）。
- * 离线也照做：自动制作就是「挂着也一直在做」。
+ * 自动配方保存下次执行前的剩余秒数，整批报价和扣款均发生在到期时。
+ * 长离线沿用段首近似，将同配方本段触发合并为一次报价和结算。
  */
-export function runAutoCraft(state, derived, dt) {
-  if (!Number.isFinite(dt) || dt < 0) return false
-  const recipes = autoCraftOrder(state, derived)
-  const made = runAutoCraftTimers(state, derived, dt, recipes)
-  if (derived.industrial) return runIndustrialCraft(state, derived, dt, recipes) || made
-  return made
-}
-
-/** 《心有灵犀》的优先配方排在最前，其余保持数据表顺序。 */
-function autoCraftOrder(state, derived) {
-  const recipes = [...CRAFTS]
-  if (!derived.autoCraftUnlocked) return recipes
-  const priority = state.settings.autoCraftPriority
-  recipes.sort((a, b) => Number(b.id === priority) - Number(a.id === priority))
-  return recipes
-}
-
-/**
- * 非工业配方的自动制作：按已攒时间一次算出到点的份数，
- * 再受材料、逐项保留量、库存目标与仓储上限限制（不逐份循环）。
- */
-export function runAutoCraftTimers(state, derived, dt, recipes = autoCraftOrder(state, derived)) {
-  if (!Number.isFinite(dt) || dt < 0) return false
-  if (!state.craftTimers) state.craftTimers = {}
-  let made = false
-  for (const recipe of recipes) {
-    if (!isAutoCrafting(state, derived, recipe.id)) continue
-    if (derived.industrial && RECIPE_STATIONS[recipe.id]) continue
+export function runAutoCraft(state, derived, dt, { aggregate = false, stats } = {}) {
+  if (!Number.isFinite(dt) || dt <= 0) return false
+  const lanes = activeAutoRecipes(state, derived).map(recipe => {
     const step = autoCraftTime(recipe, derived)
-    const timer = state.craftTimers[recipe.id] || { t: 0, made: 0 }
-    timer.t = (Number.isFinite(timer.t) ? Math.max(0, timer.t) : 0) + dt
-    if (timer.t + EPS >= step) {
-      const due = floorNumber((timer.t + EPS) / step)
-      let copies = due
-      for (const [res, cost] of Object.entries(craftCost(derived, recipe))) {
-        if (cost.gt(0)) {
-          copies = Math.min(copies, moneyToCount(moneyAvailable(state.resources[res] ?? ZERO,
-            autoCraftReserve(state, derived, res)).div(cost)))
-        }
-      }
-      const target = craftTarget(state, derived, recipe.id)
-      const cap = target.gt(0) ? moneyMin(target, derived.max[recipe.out] ?? MONEY_INFINITY) : (derived.max[recipe.out] ?? MONEY_INFINITY)
-      const result = canAutoCraft(state, derived, recipe)
-        ? settleCraftCopies(state, derived, recipe, copies, cap) : { count: ZERO }
-      // 计时与次数是 Number 域：这里的份数由已攒时间封顶，转回计数不丢金额。
-      const count = moneyToCount(result.count)
-      timer.made = (timer.made || 0) + count
-      timer.t = Math.max(0, timer.t - count * step)
-      // 未完成的份数只保留一份等待，不积攒成缺料恢复后的突发大量制作。
-      if (count < due) timer.t = Math.min(timer.t, step)
-      made ||= result.count > 0
-    }
-    state.craftTimers[recipe.id] = timer
-  }
-  return made
-}
-
-/** 按下一份完成时刻推进；停线立刻释放容量，批量与小步不会凭空积攒工位时间。 */
-export function runIndustrialCraft(state, derived, dt, recipes) {
-  let remaining = dt
+    const timer = state.craftTimers[recipe.id] ||= { wait: step, made: 0 }
+    return { recipe, timer, step, due: Math.min(step, timer.wait ?? step) }
+  })
   let made = false
-  // derived 在本函数内不变，单件耗时只与配方和 derived 有关，先算一次复用。
-  const steps = Object.fromEntries(recipes.map(recipe => [recipe.id, craftTime(recipe, derived)]))
-  while (remaining > EPS) {
-    const plan = processingPlan(state, derived)
-    const active = recipes.filter(recipe => plan[recipe.id]?.speed > 0)
-    if (!active.length) break
-    let next = remaining
-    const powerDrain = {}
-    for (const recipe of active) for (const [res, rate] of Object.entries(plan[recipe.id].powerDrain)) {
-      powerDrain[res] = (powerDrain[res] ?? ZERO).plus(rate)
+  if (aggregate) {
+    const cooling = craftCoolingBudget(derived)
+    const dueLanes = lanes.filter(lane => lane.due <= dt + EPS).sort((a, b) => a.due - b.due)
+    for (const lane of dueLanes) {
+      const periods = Math.floor((dt - lane.due + EPS) / lane.step) + 1
+      made = settleTimedCraft(state, derived, lane, cooling, periods) || made
+      lane.due += periods * lane.step
     }
-    for (const [res, rate] of Object.entries(powerDrain)) if (rate.gt(EPS)) {
-      const usable = moneyMax(ZERO, moneyAvailable(state.resources[res] ?? ZERO, processingFuelReserve(state, derived, res)))
-      next = Math.min(next, usable.div(rate).toNumber())
-    }
-    for (const recipe of active) {
-      const timer = state.craftTimers[recipe.id] ||= { t: 0, made: 0 }
-      const step = steps[recipe.id]
-      timer.t = clamp(Number.isFinite(timer.t) ? timer.t : 0, 0, step)
-      next = Math.min(next, Math.max(0, step - timer.t) / plan[recipe.id].speed)
-    }
-    recordWorldWork(state, next, plan)
-    remaining = Math.max(0, remaining - next)
-    for (const [res, rate] of Object.entries(powerDrain)) if (rate.gt(0) && next > 0) {
-      setResourceValue(state, res, moneyAvailable(state.resources[res] ?? ZERO, rate.times(next)), { source: 'systems/crafting.js:runIndustrialCraft' })
-      made = true
-    }
-    let completed = false
-    for (const recipe of active) {
-      const timer = state.craftTimers[recipe.id]
-      const step = steps[recipe.id]
-      timer.t += next * plan[recipe.id].speed
-      if (timer.t + EPS < step) continue
-      const target = craftTarget(state, derived, recipe.id)
-      const ordered = hasCraftOrder(state, derived, recipe.id)
-      const cap = !ordered && target.gt(0) ? moneyMin(target, derived.max[recipe.out] ?? MONEY_INFINITY)
-        : (derived.max[recipe.out] ?? MONEY_INFINITY)
-      const result = canProcessCraft(state, derived, recipe)
-        ? settleCraftCopies(state, derived, recipe, 1, cap) : { count: ZERO }
-      const count = moneyToCount(result.count)
-      if (ordered && count > 0) {
-        state.craftOrders[recipe.id].remaining -= count
-        if (state.craftOrders[recipe.id].remaining <= 0) delete state.craftOrders[recipe.id]
+    if (stats && dueLanes.length) stats.industryRounds++
+  } else {
+    let due = Math.min(...lanes.map(lane => lane.due))
+    while (due <= dt + EPS) {
+      const cooling = craftCoolingBudget(derived)
+      for (const lane of lanes) {
+        if (lane.due > due + EPS) continue
+        if (isProcessingCraft(state, derived, lane.recipe.id)) {
+          made = settleTimedCraft(state, derived, lane, cooling, 1) || made
+          lane.due += lane.step
+        } else lane.due = Infinity
       }
-      timer.t = Math.max(0, timer.t - step)
-      timer.made += count
-      made ||= count > 0
-      completed = true
+      due = Math.min(...lanes.map(lane => lane.due))
     }
-    if (next <= EPS && !completed) break
   }
-  return made
-}
-
-/**
- * 成品还能装下几份：与 settleCraftCopies 的房量口径一致，供本轮预算估算使用。
- */
-function outputRoomCopies(state, derived, recipe, cap) {
-  const have = state.resources[recipe.out] ?? ZERO
-  const gain = craftYield(derived, recipe)
-  const progress = state.craftProgress[recipe.id] ?? ZERO
-  if (!gain.isFinite() || gain.lte(0)) return 0
-  if (have.gte(cap)) return 0
-  return moneyToCount(moneyMax(ZERO, cap.minus(have).minus(progress).div(gain).ceil()))
-}
-
-/**
- * 有界近似的工业批量结算（长离线专用）。
- *
- * 与在线 runIndustrialCraft 的区别是**有意为之**的近似（见 docs/ENGINEERING.md「离线结算」）：
- * 在线按「下一份完成时刻」逐步推进，缺料、满仓与达标能在同一时间段内立刻重新分配工位；
- * 离线每段只做固定轮数（CONFIG.OFFLINE_INDUSTRY_ROUNDS）的分配：一轮冻结一次工位分配，
- * 按**本轮剩余的真实时间**算出份数，工位空出后到下一轮或下一段才重新分配，不补算段内所有停线与重启。
- *
- * 三条不因近似而放宽的硬约束：
- * 1. **时间预算**：多轮只是重分配同一段真实时间 —— 每轮从剩余预算里取，扣掉本轮实际用掉的时间，
- *    任一条线累计占用不超过「工位速度 × 本段时长」（`count * step + timer.t - before <= speed * dt`）。
- * 2. **同一份库存预算**：原料与这一份自己的加工动力算作**同一份完整代价**，按配方固定顺序贪心分配，
- *    并额外为本轮留下的小数进度预留一份动力；因此不会先发货后截零，自动保留量也不会被后置动力穿透。
- * 3. **动力按各条线自己的真实加工时间计费**，不用最长线的时间给短线一并收费。
- * 份数由材料、逐项保留量、目标、订单、仓储、时间与动力一次封顶，不按成品份数循环。
- */
-export function runIndustrialCraftBatch(state, derived, dt, stats = null) {
-  if (!(dt > 0) || !derived.industrial) return false
-  const rounds = Math.max(1, CONFIG.OFFLINE_INDUSTRY_ROUNDS)
-  let made = false
-  let usedRounds = 0
-  let budgetLeft = dt
-  for (let round = 0; round < rounds && budgetLeft > EPS; round++) {
-    const plan = processingPlan(state, derived)
-    const active = CRAFTS.filter(recipe => RECIPE_STATIONS[recipe.id] && (plan[recipe.id]?.speed || 0) > EPS)
-    if (!active.length) break
-    usedRounds++
-    let realUsed = 0
-    const worldWork = {}
-    let completed = false
-    for (const recipe of active) {
-      const info = plan[recipe.id]
-      const speed = Math.max(info.speed, EPS)
-      const step = craftTime(recipe, derived)
-      const timer = state.craftTimers[recipe.id] ||= { t: 0, made: 0 }
-      const before = clamp(Number.isFinite(timer.t) ? timer.t : 0, 0, step)
-      const ordered = hasCraftOrder(state, derived, recipe.id)
-      const target = craftTarget(state, derived, recipe.id)
-      const cap = !ordered && target.gt(0) ? moneyMin(target, derived.max[recipe.out] ?? MONEY_INFINITY)
-        : (derived.max[recipe.out] ?? MONEY_INFINITY)
-      const cost = craftCost(derived, recipe)
-      const drain = info.powerDrain || {}
-      // 每份的完整代价 = 原料 + 这一份自己的加工动力；再为最多一份「遗留小数进度」预留同样的动力。
-      const fuelPer = {}
-      for (const [res, rate] of Object.entries(drain)) {
-        if (rate.gt(EPS)) fuelPer[res] = rate.times(step).div(speed)
-      }
-      let copies = Math.max(0, Math.min(
-        floorNumber((before + budgetLeft * speed + EPS) / step),
-        outputRoomCopies(state, derived, recipe, cap),
-      ))
-      for (const res of new Set([...Object.keys(cost), ...Object.keys(fuelPer)])) {
-        const material = money(cost[res] ?? ZERO)
-        const fuel = fuelPer[res] ?? ZERO
-        const have = state.resources[res] ?? ZERO
-        if (material.plus(fuel).gt(0)) {
-          const pool = moneyMax(ZERO, have.minus(autoCraftReserve(state, derived, res)))
-          copies = Math.min(copies, moneyToCount(moneyMax(ZERO, pool.minus(fuel)).div(material.plus(fuel))))
-        }
-        if (fuel.gt(0)) {
-          // 动力另有「至少留住一批」的下限：不能把动力预算吃进保留量里。
-          const fuelRoom = moneyMax(ZERO, have.minus(processingFuelReserve(state, derived, res)))
-          copies = Math.min(copies, moneyToCount(moneyMax(ZERO, fuelRoom.minus(fuel)).div(fuel)))
-        }
-      }
-      const count = copies > 0 && canProcessCraft(state, derived, recipe)
-        ? moneyToCount(settleCraftCopies(state, derived, recipe, copies, cap).count) : 0
-      if (ordered && count > 0) {
-        state.craftOrders[recipe.id].remaining -= count
-        if (state.craftOrders[recipe.id].remaining <= 0) delete state.craftOrders[recipe.id]
-      }
-      // 原料扣除后，新增进度也只能使用剩余库存付得起的动力。
-      // copies 为零时同样需要限制，不能先攒满一份进度再截零扣费。
-      let grant = budgetLeft * speed
-      for (const [res, rate] of Object.entries(drain)) {
-        if (!rate.gt(EPS)) continue
-        const usable = moneyMax(ZERO, (state.resources[res] ?? ZERO).minus(autoCraftReserve(state, derived, res)))
-        grant = Math.min(grant, moneyToNumber(usable.div(rate)) * speed)
-      }
-      // 缺料与满仓不在段内继续攒进度：小数进度最多保留一份待完成量，
-      // 恢复在线后不会倾泻整段欠账（与在线 runIndustrialCraft 的 timer 上限一致）。
-      timer.t = clamp(before + grant - count * step, 0, step)
-      timer.made += count
-      state.craftTimers[recipe.id] = timer
-      if (count > 0) { made = true; completed = true }
-      const consumed = Math.max(0, count * step + timer.t - before)
-      const real = consumed / speed
-      worldWork[recipe.id] = real
-      realUsed = Math.max(realUsed, real)
-      // 动力只为这条线自己的真实加工时间扣除：停料与满仓的工位空转不烧动力。
-      for (const [res, rate] of Object.entries(drain)) {
-        if (rate.gt(EPS) && real > 0) {
-          setResourceValue(state, res, moneyAvailable(state.resources[res] ?? ZERO, rate.times(real)), { source: 'systems/crafting.js:runIndustrialCraftBatch' })
-        }
-      }
-    }
-    recordWorldBatchWork(state, worldWork)
-    budgetLeft = Math.max(0, budgetLeft - realUsed)
-    if (!completed) break
+  for (const lane of lanes) {
+    lane.timer.wait = Number.isFinite(lane.due) ? Math.max(0, lane.due - dt) : lane.step
   }
-  if (stats) stats.industryRounds += usedRounds
   return made
 }
 
@@ -415,22 +226,6 @@ export function runAutoCondenseBatch(state, derived, dayFrom, dayTo, dt) {
   })
 }
 
-export function setAutoCraftSpeed(state, derived, recipeId, speed) {
-  return withResourceAction(state, { type: 'setAutoCraftSpeed', id: recipeId, value: speed }, () => {
-    if (!Object.hasOwn(CRAFT_MAP, recipeId)) return false
-    const recipe = CRAFT_MAP[recipeId]
-    if (!derived.autoCraftSpeedUnlocked || !recipe || !isCraftUnlocked(state, recipe) || !CONFIG.AUTO_CRAFT_SPEEDS.includes(speed)) return false
-    const fraction = clamp((state.craftTimers[recipeId]?.t || 0) / autoCraftTime(recipe, derived), 0, 1)
-    state.settings.autoCraftSpeeds ||= {}
-    state.settings.autoCraftSpeeds[recipeId] = speed
-    recompute(state, derived)
-    // 工位计时保存已完成的基础加工秒数，调速与改分配无需改写进度。
-    if (state.craftTimers[recipeId] && !(derived.industrial && RECIPE_STATIONS[recipeId])) state.craftTimers[recipeId].t = fraction * autoCraftTime(recipe, derived)
-    return true
-
-  })
-}
-
 export function setCraftTarget(state, derived, recipeId, value) {
   return withResourceAction(state, { type: 'setCraftTarget', id: recipeId, value }, () => {
     if (!derived.craftTargetsUnlocked || !CRAFT_MAP[recipeId]) return false
@@ -458,7 +253,7 @@ export function drawQi(state, derived) {
 }
 
 /**
- * 手动与自动共用整批结算；自动可将库存目标作为提前停止的上限。
+ * 手动加工与节气凝液共用整批结算；节气凝液可指定库存目标作为上限。
  * 份数（times/count）是**金额**：纯公式结算，不逐份循环，也不截成安全整数。
  */
 export function settleCraftCopies(state, derived, recipe, times, cap = derived.max[recipe.out] ?? MONEY_INFINITY) {
@@ -510,7 +305,7 @@ export function setAllAutoCraft(state, derived, enabled) {
     if (enabled && !derived.autoCraftUnlocked) return false
     if (enabled) {
       for (const recipe of CRAFTS) {
-        if (isCraftUnlocked(state, recipe)) state.autoCraft[recipe.id] = true
+        if (!recipe.manualOnly && isCraftUnlocked(state, recipe)) state.autoCraft[recipe.id] = true
       }
     } else {
       for (const id of Object.keys(state.autoCraft)) state.autoCraft[id] = false
@@ -523,7 +318,7 @@ export function setAllAutoCraft(state, derived, enabled) {
 
 export function toggleAutoCraft(state, derived, recipeId) {
   return withResourceAction(state, { type: 'toggleAutoCraft', id: recipeId }, () => {
-    if (!derived.autoCraftUnlocked) return false
+    if (!derived.autoCraftUnlocked || CRAFT_MAP[recipeId]?.manualOnly) return false
     state.autoCraft[recipeId] = !state.autoCraft[recipeId]
     pushLog(
       state,

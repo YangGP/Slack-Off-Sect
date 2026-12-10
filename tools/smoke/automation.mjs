@@ -58,29 +58,23 @@ export function idleProtectionDetails({ ok, section }) {
   ok('手动制作仍能使用受保护库存', E.craft(s, d, 'compileDaoTreatise') && s.resources.daoNote.eq(90))
 }
 
-/** 同一时刻跨工位保留材料；下一次规划必须反映库存目标变化。 */
+/** 同一时刻只为成交批量支付动力。 */
 export function processingFuelReserveRegression({ ok, section }) {
-  section('加工计划的跨工位燃料保留与失效')
+  section('自动加工动力与配方消耗')
   const { state: s, derived: d } = newGame()
   s.realm = 5
-  for (const id of ['intuition', 'craftTempo', 'woodworking', 'steelWorking']) s.upgrades[id] = true
-  for (const id of ['workshop', 'forge']) s.buildings[id] = { count: 1, on: true }
-  Object.assign(s.resources, { qi: E.money(120), wood: E.money(1000), ore: E.money(1000), steel: E.ZERO })
-  s.autoCraft.sawPlank = s.autoCraft.refineSteel = true
-  s.settings.autoCraftSpeeds.sawPlank = s.settings.autoCraftSpeeds.refineSteel = 10
-  s.settings.processingModes.woodwork = 'overload'
+  for (const id of ['intuition', 'craftTempo', 'steelWorking']) s.upgrades[id] = true
+  s.buildings.forge = { count: 1, on: true }
+  s.resources.qi = E.money(250)
+  s.resources.ore = E.money(1000)
+  s.settings.craftReserves = { qi: E.money(10) }
+  s.autoCraft.refineSteel = true
+  s.settings.processingModes.forge = 'overload'
   E.recompute(s, d)
-  // 专门观察动力保留，排除冷却短缺的干扰。
-  d.processingCoolingCapacity = 100
-  let plan = E.processingPlan(s, d)
-  ok('木作超载为炼器保留一份灵气材料', plan.sawPlank.work > 0 && plan.sawPlank.boost === 0)
-  s.craftTargets.refineSteel = E.money(1)
-  s.resources.steel = E.money(1)
-  plan = E.processingPlan(s, d)
-  ok('炼器达标后立即释放保留燃料，木作可超载', plan.refineSteel.work === 0 && plan.sawPlank.boost > 0)
-  s.resources.steel = E.ZERO
-  plan = E.processingPlan(s, d)
-  ok('目标库存被使用后重新保留炼器材料', plan.refineSteel.work > 0 && plan.sawPlank.boost === 0)
+  ok('同一份灵气预算同时覆盖原料和动力，额度不足时降档',
+    E.processingPlan(s, d).refineSteel.batch === 1)
+  E.runAutoCraft(s, d, E.autoCraftTime(CRAFT_MAP.refineSteel, d))
+  ok('降档出货仅支付单份配方费用', s.craftTimers.refineSteel.made === 1 && s.resources.qi.eq(130))
 }
 
 export function automaticCrafting({ ok, close, section }) {

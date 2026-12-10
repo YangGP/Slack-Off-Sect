@@ -12,8 +12,7 @@ import { CURRENT_VERSION } from '@/data/changelog'
 import { IS_DEV_PREVIEW } from '@/game/deployment'
 import { isModuleEnabled } from '@/data/modules'
 import { MODULE_UI } from '@/modules/uiRegistry'
-import { isHuntUnlocked, isDiplomacyUnlocked } from '@/game/engine'
-import { HUNT_FIELDS } from '@/modules/hunting/data'
+import { isHuntPageAvailable, isDiplomacyUnlocked } from '@/game/engine'
 import ResourcePanel from './components/ResourcePanel.vue'
 import TabNav from './components/TabNav.vue'
 import SectPanel from './components/SectPanel.vue'
@@ -64,7 +63,7 @@ const panels = computed(() => {
   const out = { ...corePanels }
   if (!(state.samsara.completions > 0)) delete out.memorial
   for (const m of MODULE_UI) {
-    if (m.id === 'hunting' && !HUNT_FIELDS.some(f => isHuntUnlocked(state, f.id))) continue
+    if (m.id === 'hunting' && !isHuntPageAvailable(state)) continue
     if (m.id === 'diplomacy' && !isDiplomacyUnlocked(state)) continue
     if (isModuleEnabled(state, m.id)) out[m.tab.id] = m.panel
   }

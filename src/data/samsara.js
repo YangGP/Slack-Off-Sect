@@ -19,7 +19,7 @@ export const DAO_PERKS = [
   { id: 'hunt6', name: '荒古境图', max: 1, cost: 8, growth: 1, desc: '永久取得荒古境出征资格，本世仍需达到境界。' },
   {"id":"measuredNurture","name":"育养有度","cost":1.5,"growth":1.6,"max":5,"desc":"弟子持续灵气口粮每级减少2%，最多10%；不改变逐出赔付。"},
   {"id":"efficientMentoring","name":"育养有方","cost":1,"growth":1.6,"max":5,"desc":"修炼物品补入修为每级+4%，与丹华入脉相乘。原传功有方等级直接沿用。"},
-  {"id":"pillAssimilation","name":"丹华入脉","cost":2,"growth":1.8,"max":5,"desc":"丹药、凝元丹、九转丹、内丹与灵髓内丹可补修为每级+5%，仅计实际补入贡献。"},
+  {"id":"pillAssimilation","name":"丹华入脉","cost":2,"growth":1.8,"max":5,"desc":"丹药、凝元丹、九转丹、兽元丹与灵髓丹可补修为每级+5%，仅计实际补入贡献。"},
   {"id":"peacefulRecovery","name":"静养复元","cost":1,"growth":1.6,"max":5,"desc":"新发生猎杀伤病时长每级减少5%；不改变现有倒计时。"},
   {"id":"invitationReserve","name":"礼聘余裕","cost":2,"growth":2,"max":2,"desc":"礼聘机会容量每级+1；不补次数，不加快恢复。"},
   {"id":"personalAidThrift","name":"护道节用","cost":1,"growth":1.6,"max":5,"desc":"个人护道材料每级减少2%，不提高护道效果，不含终极准备。"},

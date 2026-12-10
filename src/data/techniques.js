@@ -14,13 +14,19 @@ import { WORLD_TECHNIQUES } from './worldFacilities.js'
 import { HUNT_TECHNIQUES, HUNT_TECHNIQUE_ANCHOR } from '../modules/hunting/data.js'
 
 const CORE_TECHNIQUES = [
+  {
+    id: 'craftTempo', name: '疾炼法', glyph: '疾',
+    cost: { insight: 4000 }, effects: {},
+    desc: '以阵纹统筹自动配方，解锁工位2×灵气超载。加工间隔固定，每批多做的份数消耗灵气。',
+    needs: { upgrades: ['intuition', 'arrayAssembly', 'liquidArt'] },
+  },
   // 研究成果的应用升级：保留原有 ID、费用和效果，归入工坊式技艺层。
   {"id":"forgeBatchStandards","name":"炉批定标","glyph":"批","cost":{"insight":22000,"steel":16,"artifact":10,"ore":3000},"effects":{"ratio":{"ore":0.2},"craftBonusByResource":{"steel":0.2},"craftSpeedByRecipe":{"refineSteel":0.25}},"needs":{"upgrades":["artifactLore","spiritSmelting","temperTheory"],"building":{"id":"forge","count":1},"recipes":["refineSteel"]},"desc":"选矿与炉批一体定标。玄铁产出+20%，玄钢制作产出+20%、自动加工效率+25%。"},
   {"id":"scriptureEditing","name":"典籍编校","glyph":"典","cost":{"insight":8000,"paper":40,"daoNote":20},"effects":{"craftSpeedByRecipe":{"recordDaoNote":0.5,"compileDaoTreatise":0.5}},"needs":{"realm":5,"upgrades":["preachArt","crystalTheory","paperArt"],"building":{"id":"academy","count":1},"recipes":["recordDaoNote","compileDaoTreatise"]},"desc":"道札、道论自动加工效率各+50%。"},
   {"id":"diagramDrafting","name":"阵图分绘","glyph":"阵","cost":{"insight":20000,"daoTreatise":4,"talisman":30},"effects":{"craftSpeedByRecipe":{"drawArrayDiagram":0.5}},"needs":{"realm":6,"upgrades":["crystalTheory","compositeRune","astrologyArt","paperArt"],"building":{"id":"observatory","count":1},"recipes":["drawArrayDiagram"]},"desc":"阵图自动加工效率+50%。"},
   {"id":"compositeMolds","name":"复合符模","glyph":"复","cost":{"insight":24000,"arrayBase":12,"spiritTalisman":4,"steel":8},"effects":{"craftSpeedByRecipe":{"drawSpiritTalisman":0.5,"drawRuneStone":0.5}},"needs":{"realm":6,"upgrades":["compositeRune"],"building":{"id":"talismanHall","count":1},"recipes":["drawSpiritTalisman","drawRuneStone"]},"desc":"灵符、灵纹石自动加工效率各+50%。"},
   {"id":"incenseInk","name":"香墨定配","glyph":"香","cost":{"insight":16000,"faith":2000,"spiritLiquid":20,"daoTreatise":2},"effects":{"craftCostReduction":{"drawSpiritTalisman":0.1}},"needs":{"realm":5,"upgrades":["compositeRune"],"building":{"id":"talismanHall","count":1},"recipes":["drawSpiritTalisman"]},"desc":"灵符配方全部原料费用减少10%，同层节料上限50%。"},
-  {"id":"herbNurturing","name":"草脉温养","glyph":"草","cost":{"insight":12000,"herb":2000,"spiritLiquid":12,"immortalHerb":2},"effects":{"processingCapacityRatio":{"nursery":0.5}},"needs":{"realm":5,"upgrades":["spiritCultivation"],"building":{"id":"herbGarden","count":1},"recipes":["growImmortalHerb"]},"desc":"育草工位容量比例+50%，仍须供料。"},
+  {"id":"herbNurturing","name":"草脉温养","glyph":"草","cost":{"insight":12000,"herb":2000,"spiritLiquid":12,"immortalHerb":2},"effects":{"processingFuelDiscount":{"nursery":0.25}},"needs":{"realm":5,"upgrades":["spiritCultivation"],"building":{"id":"herbGarden","count":1},"recipes":["growImmortalHerb"]},"desc":"育草工位的自动加工动力费用降低25%。"},
   {"id":"mithrilRefining","name":"秘银精炼","glyph":"秘","cost":{"insight":40000,"mithril":8,"rock":3000,"daoTreatise":4},"effects":{"craftCostReduction":{"refineMithril":0.1}},"needs":{"realm":7,"upgrades":["mithrilArt"],"building":{"id":"forge","count":1},"recipes":["refineMithril"]},"desc":"提炼秘银全部原料费用减少10%。"},
   {"id":"arcaneGoldBlending","name":"玄金配比","glyph":"玄","cost":{"insight":60000,"arcaneGold":6,"mithril":12,"spiritLiquid":40},"effects":{"craftCostReduction":{"smeltArcaneGold":0.1}},"needs":{"realm":8,"upgrades":["arcaneGoldArt"],"building":{"id":"forge","count":1},"recipes":["smeltArcaneGold"]},"desc":"熔炼玄金全部原料费用减少10%。"},
   {"id":"crystalSilverFusion","name":"晶银合炼","glyph":"晶","cost":{"insight":90000,"crystalSilver":4,"crystal":24,"arrayDiagram":2},"effects":{"craftSpeedByRecipe":{"fuseCrystalSilver":0.5}},"needs":{"realm":9,"upgrades":["crystalSilverArt"],"building":{"id":"forge","count":1},"recipes":["fuseCrystalSilver"]},"desc":"复合晶银自动加工效率+50%。"},
@@ -63,8 +69,8 @@ const CORE_TECHNIQUES = [
     name: '流水作坊',
     glyph: '流',
     cost: { insight: 900, plank: 30, ore: 600 },
-    desc: '引山泉推水轮，锯木与拌料共用木作工位。金丹起木作加工容量 +50%，原料不足时停机待料。',
-    effects: { processingCapacityRatio: { woodwork: 0.5 } },
+    desc: '引山泉推水轮，木作工位的自动加工动力费用降低25%。',
+    effects: { processingFuelDiscount: { woodwork: 0.25 } },
     needs: { upgrades: ['intuition', 'arrayAssembly'] },
   },
   {
@@ -91,7 +97,7 @@ const CORE_TECHNIQUES = [
     glyph: '锯',
     cost: { insight: 32000, plank: 80, steel: 20, crystal: 15 },
     desc: '以灵纹驱动锯阵。金丹起木作加工容量 +100%，解板加工效率 +50%；每份木板灵木用量减少15%，扩产仍需稳定供料。',
-    effects: { processingCapacityRatio: { woodwork: 1 }, craftSpeedByRecipe: { sawPlank: 0.5 }, craftCostReduction: { sawPlank: 0.15 } },
+    effects: { processingFuelDiscount: { woodwork: 0.4 }, craftSpeedByRecipe: { sawPlank: 0.5 }, craftCostReduction: { sawPlank: 0.15 } },
     // 造价含灵晶，而灵晶要「凝晶原理 → 凝晶工艺」才产得出：列进前置，避免先露面却找不到来源。
     needs: { upgrades: ['timberCraft', 'waterworkshop', 'crystalPolishing'] },
   },
@@ -121,7 +127,7 @@ const CORE_TECHNIQUES = [
     glyph: '冶',
     cost: { insight: 36000, steel: 25, artifact: 40, crystal: 15 },
     desc: '灵场调节炉温与淬炼节拍。金丹起炼器加工容量 +100%，淬钢加工效率 +50%；玄钢每份耗料减少15%，法器与灵器减少10%。材料费用保留小数。',
-    effects: { processingCapacityRatio: { forge: 1 }, craftSpeedByRecipe: { refineSteel: 0.5 }, craftCostReduction: { refineSteel: 0.15, forgeArtifact: 0.1, forgeSpiritArtifact: 0.1 } },
+    effects: { processingFuelDiscount: { forge: 0.4 }, craftSpeedByRecipe: { refineSteel: 0.5 }, craftCostReduction: { refineSteel: 0.15, forgeArtifact: 0.1, forgeSpiritArtifact: 0.1 } },
     needs: { upgrades: ['deepShaft', 'artifactLore', 'swordFlight', 'temperTheory'] },
   },
   {

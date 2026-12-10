@@ -69,7 +69,7 @@ const CORE_CRAFTS = [
     cost: { qi: 150 },
     time: 3,
     desc: '灵气受压凝成灵液，压在玉瓶里十年不散 —— 这是灵气第一种存得住的形态。',
-    // 依标准计量并掌握凝气化液（《凝气化液》）后才凝得出合格灵液；凝聚工位另由《凝液法》提供。
+    // 依标准计量并掌握凝气化液（《凝气化液》）后才凝得出合格灵液。
     needs: { upgrades: ['qiLiquid'] },
   },
   {
@@ -359,7 +359,7 @@ export const ADVANCED_CRAFT_OUTPUTS = ['daoNote', 'daoTreatise', 'arrayDiagram',
 
 export function normalizeQuickCrafts(ids) {
   if (!Array.isArray(ids)) return [...DEFAULT_QUICK_CRAFTS]
-  return [...new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(CRAFT_MAP, id)))]
+  return [...new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(CRAFT_MAP, id) && !CRAFT_MAP[id].manualOnly))]
 }
 
 /** 配方的单件耗时（秒），缺省 1 秒 */
@@ -368,9 +368,10 @@ export function craftTime(recipe, derived) {
   return time / Math.max(1, derived?.craftSpeed || 1)
 }
 
-/** 手动调速只改变常驻自动节拍，事件产能估价仍使用境界基础节拍。 */
+/** 档位只改变批量；专业效率仍可缩短实际间隔。 */
 export function autoCraftTime(recipe, derived) {
-  return craftTime(recipe, derived) / Math.max(1, derived?.autoCraftSpeeds?.[recipe.id] || 1)
+  const efficiency = derived?.industrial ? derived.craftSpeedByRecipe?.[recipe?.id] || 0 : 0
+  return craftTime(recipe, derived) / (1 + efficiency)
 }
 
 /**

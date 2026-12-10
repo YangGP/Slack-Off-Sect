@@ -3,23 +3,22 @@
  * 猎杀页：只选择有猎杀加成的弟子，普通弟子自动补位；点击后立即结算，不占用岗位。
  * 自动重复按固定间隔执行；间隔是猎杀频率，不是弟子占用时长。
  */
-import { computed } from 'vue'
-import { state, derived, actions } from '@/game/store'
-import { HUNT, HUNT_FIELDS, HUNT_FIELD_MAP } from './data.js'
+import { computed, onBeforeUnmount } from 'vue'
+import { state, derived, actions, highlightCost, clearHighlight } from '@/game/store'
+import { HUNT, HUNT_FIELDS, HUNT_FIELD_MAP, HUNT_CULTIVATION_CRAFTS, HUNT_SIDEBAR_DEFAULTS, HUNT_SIDEBAR_RESOURCES } from './data.js'
 import { REALMS } from '@/data/realms'
 import { resourceName } from '@/data/resources'
-import { canDepart, huntPreview, resolveHuntTeam, huntCost } from '@/game/engine'
+import { canDepart, huntPreview, resolveHuntTeam, huntCost, maxCraftableMoney, isHuntUnlocked, isHuntPageAvailable } from '@/game/engine'
 import { hasHuntTalent, talentBonus, TALENT_MAP } from '@/data/talents'
 import { ZERO, moneyGt } from '@/game/decimal'
-import { fmtAmount, fmtFixed, fmtPercent, fmtTime } from '@/game/format'
+import { fmtAmount, fmtFixed, fmtPercent, fmtStock, fmtTime } from '@/game/format'
 import HoverTip from '@/components/HoverTip.vue'
 import StableSelect from '@/components/StableSelect.vue'
-import { isHuntUnlocked } from '@/game/engine'
 
 const visibleFields = computed(() => HUNT_FIELDS.filter(f => isHuntUnlocked(state, f.id)))
 const fieldId = computed(() => visibleFields.value.find(f => f.id === state.hunting.settings.selectedFieldId)?.id || visibleFields.value[0]?.id)
 const field = computed(() => HUNT_FIELD_MAP[fieldId.value] || HUNT_FIELDS[0])
-const unlocked = computed(() => state.upgrades.wildHunting && state.buildings.huntingCamp?.on)
+const unlocked = computed(() => visibleFields.value.length > 0)
 const settings = computed(() => state.hunting.settings)
 const bonusMembers = computed(() => state.disciples.members
   .filter(member => member.realm >= (field.value.minDiscipleRealm || 0) && hasHuntTalent(member)))
@@ -59,6 +58,12 @@ const expectedGainRows = computed(() => Object.entries(preview.value?.expectedGa
 const lastGainRows = computed(() => Object.entries(lastOutcome.value?.gains || {})
   .map(([res, amount]) => ({ res, name: resourceName(res), text: fmtAmount(amount), positive: moneyGt(amount, ZERO) })))
 const lastGainAny = computed(() => lastGainRows.value.some(row => row.positive))
+const cultivationRecipes = computed(() => HUNT_CULTIVATION_CRAFTS.map(recipe => {
+  const input = Object.keys(recipe.cost)[0]
+  return { recipe, input, copies: maxCraftableMoney(state, derived, recipe.id) }
+}))
+
+onBeforeUnmount(clearHighlight)
 
 function toggleMember(id) {
   const cur = new Set(selectedIds.value)
@@ -80,7 +85,7 @@ function setInterval(value) {
   <div class="box activity-panel hunt-panel">
     <div class="box-head">
       <HoverTip label="妖兽猎杀"><template #tip>
-          <p>猎场供宜居兽材、修为物品与培养消耗品；宗门成长资源由外交交换。受伤暂不能出征，但仍能自然修炼。</p>
+          <p>猎场供宜居兽材、培养原料与猎杀补给。内丹可在本页合成培养品；受伤暂不能出征，但仍能自然修炼。</p>
           <p>可选择有猎杀天赋的弟子参与，普通弟子自动补足至多 {{ HUNT.TEAM_MAX }} 人；每次消耗 {{ cost }} 枚信符，不占用岗位、不改变生产。</p>
           <p>自动重复按固定间隔执行；间隔只改变频率，不改变单次奖励。</p>
           <p>外交互市也会消耗信符。</p>
@@ -94,7 +99,7 @@ function setInterval(value) {
       <div v-if="!unlocked" class="empty">
         尚未开放猎杀：需掌握《山野猎法》，并启用执符堂（筑基期）。
       </div>
-      <template v-else-if="visibleFields.length">
+      <template v-else>
         <div class="box-sub">猎场</div>
         <div class="hunt-fields">
           <button
@@ -181,6 +186,32 @@ function setInterval(value) {
     </div>
   </div>
 
+  <div v-if="isHuntPageAvailable(state)" class="box activity-panel">
+    <div class="box-head">培养材料合成</div>
+    <div class="box-body hunt-materials">
+      <div v-for="{ recipe, input, copies } in cultivationRecipes" :key="recipe.id" class="hunt-material">
+        <HoverTip :label="recipe.name" @show="highlightCost(recipe.cost)" @hide="clearHighlight">
+          <template #tip>{{ resourceName(input) }} 1 → {{ resourceName(recipe.out) }} 1</template>
+        </HoverTip>
+        <span class="small dim">{{ resourceName(input) }} {{ fmtStock(state.resources[input]) }} · {{ resourceName(recipe.out) }} {{ fmtStock(state.resources[recipe.out]) }}</span>
+        <div class="hunt-material-actions">
+          <button class="btn" :aria-label="recipe.name + '一份'" :disabled="copies.lt(1)" @click="actions.craft(recipe.id)">合成 1 份</button>
+          <button class="btn" :aria-label="recipe.name + '全部可用原料'" :disabled="copies.lt(1)" @click="actions.craftBatch(recipe.id)">全部（{{ fmtStock(copies) }}）</button>
+        </div>
+      </div>
+      <details>
+        <summary class="small">左侧资源栏显示</summary>
+        <div class="hunt-material-options">
+          <label v-for="id in HUNT_SIDEBAR_RESOURCES" :key="id" class="small hunt-supply">
+            <input type="checkbox" :checked="state.ui.huntResourceVisibility[id] ?? HUNT_SIDEBAR_DEFAULTS.has(id)"
+              @change="actions.setHuntResourceVisibility(id, $event.target.checked)" />
+            {{ resourceName(id) }}
+          </label>
+        </div>
+      </details>
+    </div>
+  </div>
+
   <div class="box activity-panel hunt-history" v-if="unlocked">
     <div class="box-head">上次猎杀</div>
     <div class="box-body">
@@ -231,6 +262,10 @@ function setInterval(value) {
 .hunt-member.on { color: var(--link); }
 .hunt-bonus-results { display: grid; gap: 4px; padding: 6px 0; }
 .hunt-actions { display: flex; align-items: center; gap: 6px 12px; padding: 10px 0 4px; flex-wrap: wrap; }
+.hunt-materials, .hunt-material { display: grid; gap: 6px; }
+.hunt-material { padding: 4px 0; }
+.hunt-material-actions, .hunt-material-options { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.hunt-material-options { padding-top: 6px; }
 @container content (max-width: 560px) {
   .hunt-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hunt-panel .grid tr { display: grid; grid-template-columns: 6em minmax(0, 1fr); }

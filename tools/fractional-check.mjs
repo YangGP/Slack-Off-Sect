@@ -52,12 +52,12 @@ try {
       s.autoCraft.condenseCrystal = true
       s.settings.craftReserves.mithril = E.money('0.02')
       E.recompute(s, d)
-      assert.ok(d.processingCapacity.condensation > 0 && d.autoCraftUnlocked)
+      assert.ok(d.autoCraftUnlocked)
       E.runAutoCraft(s, d, 10)
       assert.equal(s.resources.mithril.toString(), '0.02')
       assert.equal(s.resources.crystal.toString(), '0')
       s.settings.craftReserves.mithril = E.money('0.01')
-      E.runIndustrialCraftBatch(s, d, 10)
+      E.runAutoCraft(s, d, 10, { aggregate: true })
       assert.equal(s.resources.mithril.toString(), '0.01')
       assert.equal(s.resources.crystal.toString(), '1.05')
     },

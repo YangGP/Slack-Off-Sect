@@ -8,6 +8,7 @@ import { CULTIVATION, ALL_UPGRADES, UPGRADE_MAP } from '../../src/data/upgrades.
 import { TECHNIQUES } from '../../src/data/techniques.js'
 import { TREASURES } from '../../src/data/treasures.js'
 import { CRAFTS } from '../../src/data/crafts.js'
+import { CULTIVATION_ITEMS } from '../../src/data/disciples.js'
 import { ACHIEVEMENTS } from '../../src/data/achievements.js'
 import { EVENTS } from '../../src/data/events.js'
 import { REALMS } from '../../src/data/realms.js'
@@ -61,8 +62,8 @@ export function dataIntegrity({ ok, section }) {
 
     // ---- 两层（修真 / 技艺·法宝）的分工与链式前置 ----
     ok('完整研究与应用目录 id 不重复', new Set(ALL_UPGRADES.map((u) => u.id)).size === ALL_UPGRADES.length)
-    const unlockApps = ['unlockBuildings', 'autoCraft', 'autoCraftSpeedControl', 'autoCondenseLiquid', 'offlineHours', 'arrivalBonus', 'ascendBonus', 'karmaRatio']
-    const pureNumeric = ['storageRatio', 'buildingStorageRatio', 'ratio', 'ratioAll', 'jobRatio', 'storage', 'storageAll', 'habitability', 'habitabilityPerHousing', 'consumeRatio', 'craftBonus', 'craftBonusByResource', 'disasterGuard', 'disasterGuardByResource', 'craftSpeedByRecipe', 'craftCostReduction', 'processingCapacityRatio', 'processingPowerCapacity', 'processingCoolingRatio', 'huntSuccessBonus', 'huntYieldBonus', 'huntCostReduction', 'tribulationSafety']
+    const unlockApps = ['unlockBuildings', 'autoCraft', 'autoCondenseLiquid', 'offlineHours', 'arrivalBonus', 'ascendBonus', 'karmaRatio']
+    const pureNumeric = ['storageRatio', 'buildingStorageRatio', 'ratio', 'ratioAll', 'jobRatio', 'storage', 'storageAll', 'habitability', 'habitabilityPerHousing', 'consumeRatio', 'craftBonus', 'craftBonusByResource', 'disasterGuard', 'disasterGuardByResource', 'craftSpeedByRecipe', 'craftCostReduction', 'processingFuelDiscount', 'processingCoolingBonus', 'processingCoolingRatio', 'huntSuccessBonus', 'huntYieldBonus', 'huntCostReduction', 'tribulationSafety']
     // 两线重组（CRAFT-PROGRESSION.md#研究与解锁）：解锁/系统效果仍全部由修真页的主线与经营节点承担
     const artUnlocks = CULTIVATION.filter((u) => Object.keys(u.effects || {}).some((k) => unlockApps.includes(k)))
     ok(
@@ -73,7 +74,9 @@ export function dataIntegrity({ ok, section }) {
     const numericApplications = [...TECHNIQUES, ...TREASURES]
     const effectLayers = u => [u.effects || {}, ...(u.refineUnlocks || []).map(row => row.effects || {})]
     const skillLeaks = numericApplications.filter((u) => effectLayers(u).some(ef => Object.keys(ef).some((k) => unlockApps.includes(k))))
-    ok('技艺/法宝层不含任何解锁/系统效果', skillLeaks.length === 0, skillLeaks.map((u) => u.id).join(','))
+    ok('技艺和法宝保留批量档位入口，基础自动制作仍由修真解锁',
+      skillLeaks.length === 0 && TECHNIQUES.some(u => u.id === 'craftTempo') &&
+      TREASURES.some(u => u.id === 'energyCore'), skillLeaks.map((u) => u.id).join(','))
     const skillPure = numericApplications.filter((u) => effectLayers(u).every(ef => Object.keys(ef).every((k) => pureNumeric.includes(k) || ['breakthroughDiscount', 'huntInjuryReduction', 'fortuneBonus'].includes(k))))
     ok('技艺/法宝及祭炼解锁只强化数值，配方由前置条件绑定工艺', skillPure.length === numericApplications.length)
 
@@ -158,7 +161,7 @@ export function dataIntegrity({ ok, section }) {
     // 清单用于避免无意把通用技艺迁入修真页，符文原理见 docs/CRAFT-PROGRESSION.md。
     const MIGRATED_NUMERIC_IDS = [
       'woodworking', 'steelWorking', 'arrayAssembly', 'crystalCraft',
-      'mahayanaArt', 'qiRune', 'craftTempo', 'paperArt', 'paperWorks',
+      'mahayanaArt', 'qiRune', 'paperArt', 'paperWorks',
       // 主线数值节点：灵气纯化的纯度增益
       'qiPurify',
       // 修真应用：灵流采集 / 仓储 / 灵能高阶的数值节点
@@ -271,7 +274,8 @@ export function resourceSourcesAndSinks({ ok, section }) {
       sourced.add(world.out)
       for (const res of Object.keys(world.cost)) sunk.add(res)
     }
-    for (const res of ['innerCore', 'spiritCore', 'huntSupply', 'clearMarrow', 'worldSand', 'heavenBrick']) sunk.add(res)
+    for (const { id } of CULTIVATION_ITEMS) sunk.add(id)
+    for (const res of ['huntSupply', 'huntRecovery', 'huntCharm', 'clearMarrow', 'worldSand', 'heavenBrick']) sunk.add(res)
 
     const noSource = RESOURCES.filter((r) => !prestige.has(r.id) && !exchange.has(r.id) && !sourced.has(r.id)).map((r) => r.name)
     const noSink = RESOURCES.filter(

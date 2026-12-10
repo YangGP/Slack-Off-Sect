@@ -81,8 +81,10 @@ export const DEFAULT_HUNT_FIELD = HUNT_FIELDS[0].id
 /** 资源：灵兽皮、灵兽骨（信符已抽成核心资源；禁区/深山材料待实现） */
 export const HUNT_RESOURCES = [
   ...[
-    ['innerCore', '内丹', '丹', '直接补指定弟子的本境修为，不能越境。'],
-    ['spiritCore', '灵髓内丹', '髓', '高级修为物品，仍受宗门境界上限限制。'],
+    ['innerCore', '内丹', '丹', '在猎杀页合成为兽元丹。'],
+    ['spiritCore', '灵髓内丹', '髓', '在猎杀页合成为灵髓丹。'],
+    ['beastEssencePill', '兽元丹', '元', '服用后补入本境修为，基础药效1800。'],
+    ['spiritMarrowPill', '灵髓丹', '髓', '服用后补入本境修为，基础药效43200。'],
     ['spiritFur', '灵绒', '绒', '高级起居陈设的建设与维护材料。'],
     ['healingHerb', '疗养草', '药', '可合成猎杀补给，降低受伤率。'],
     ['huntSupply', '活力丹', '丹', '每趟消耗一份，全队受伤率减半；山麓跳过用药。'],
@@ -111,6 +113,9 @@ export const HUNT_RESOURCES = [
 
 /** 资源插回锚点：保持拆分前位于「灵草」之后 */
 export const HUNT_RESOURCE_ANCHOR = 'herb'
+
+export const HUNT_SIDEBAR_RESOURCES = ['warrant', ...HUNT_RESOURCES.map(resource => resource.id)]
+export const HUNT_SIDEBAR_DEFAULTS = new Set(['warrant', 'beastHide', 'beastBone', 'spiritFur'])
 
 /** 岗位：执符使（核心岗位，产信符供猎杀与外交共用；模块关闭时随目录项失效） */
 export const HUNT_JOBS = [
@@ -150,9 +155,9 @@ export const HUNT_BUILDINGS = [
     group: 'living',
     cost: { wood: 300, cutStone: 25, beastHide: 40, beastBone: 20 },
     priceRatio: 1.35,
-    desc: '以兽皮为壁、兽骨为架的保暖陈设。不增加住额，靠持续供给兽皮维持暖意。',
-    effects: { habitability: 4 },
-    upkeep: { beastHide: 0.1 },
+    desc: '以兽皮为壁、兽骨为架。每座宜居度+8，持续消耗灵兽皮，不增加住额。',
+    effects: { habitability: 8 },
+    upkeep: { beastHide: 0.02 },
     needs: { realm: 3, upgrades: ['quarryArt', 'wildHunting'], building: { id: 'logHouse', count: 1 } },
     module: 'hunting',
   },
@@ -164,8 +169,14 @@ export const HUNT_BUILDING_ORDER_ANCHOR = 'ancestorHall'
 /** 建筑分组：猎杀 */
 export const HUNT_BUILDING_GROUP = { id: 'hunt', name: '猎杀', hint: '执符堂、信符与兽材' }
 
-/** 配方：兽骨炼器 */
+export const HUNT_CULTIVATION_CRAFTS = [
+  { id: 'makeBeastEssencePill', name: '合成兽元丹', out: 'beastEssencePill', cost: { innerCore: 1 } },
+  { id: 'makeSpiritMarrowPill', name: '合成灵髓丹', out: 'spiritMarrowPill', cost: { spiritCore: 1 } },
+].map(recipe => ({ ...recipe, amount: 1, tier: 1, fixedYield: true, manualOnly: true, module: 'hunting' }))
+
+/** 配方：猎杀培养、猎杀补给与兽骨炼器 */
 export const HUNT_CRAFTS = [
+  ...HUNT_CULTIVATION_CRAFTS,
   { id: 'makeHuntSupply', name: '调配活力丹', out: 'huntSupply', amount: 1, tier: 1, cost: { healingHerb: 2, herb: 20 }, time: 5,
     needs: { realm: 4, upgrades: ['wildHunting'] }, desc: '减少本次猎杀受伤风险，不影响死亡风险。', module: 'hunting' },
   { id: 'makeHuntRecovery', name: '调配回复丹', out: 'huntRecovery', amount: 1, tier: 1, cost: { healingHerb: 1, herb: 60 }, time: 5,

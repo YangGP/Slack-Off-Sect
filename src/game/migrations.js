@@ -2,7 +2,7 @@ import { RESOURCES, UNCAPPED_CRAFTED_RESOURCES } from '@/data/resources'
 import { JOBS } from '@/data/jobs'
 import { CONFIG } from '@/data/config'
 import { CRAFT_MAP, DEFAULT_QUICK_CRAFTS, normalizeQuickCrafts } from '@/data/crafts'
-import { RECIPE_STATIONS } from '@/data/industry'
+import { RECIPE_STATIONS, PROCESSING_STATION_MAP, PROCESSING_MODES } from '@/data/industry'
 import { EVENT_MAP, getEventLevel } from '@/data/events'
 import { ZERO, money, moneyClamp, moneyGt, moneyMax, moneyNonNegative } from './decimal'
 import { normalizeDisciples } from '@/data/disciples'
@@ -177,24 +177,16 @@ export function migrateState(state, fresh, { preferMembers = false } = {}) {
     return event ? { ...entry, eventLevel: getEventLevel(event).id } : entry
   }) : []
   merged.settings = { ...fresh.settings, ...(state.settings || {}) }
-  const legacySpeed = CONFIG.AUTO_CRAFT_SPEEDS.includes(state.settings?.autoCraftSpeed) ? state.settings.autoCraftSpeed : 1
-  merged.settings.autoCraftSpeeds = Object.fromEntries(Object.keys(CRAFT_MAP).map(id => {
-    const speed = state.settings?.autoCraftSpeeds?.[id]
-    return [id, CONFIG.AUTO_CRAFT_SPEEDS.includes(speed) ? speed : speed === undefined ? legacySpeed : 1]
-  }))
-  delete merged.settings.autoCraftSpeed
-  merged.settings.processingModes = Object.fromEntries(Object.entries(state.settings?.processingModes || {})
-    .filter(([id, value]) => Object.values(RECIPE_STATIONS).includes(id) && ['normal', 'overload', 'energy'].includes(value)))
-  merged.settings.craftWeights = Object.fromEntries(Object.entries(state.settings?.craftWeights || {})
-    .filter(([id, value]) => Object.hasOwn(RECIPE_STATIONS, id) && Number.isInteger(value) && value >= 1 && value <= 100))
-  // 旧自动计时按调速后的秒数保存；工业工位改存基础加工秒数，保持一份的完成比例。
-  if (!state.industryVersion && merged.realm >= 4) {
-    merged.craftTimers = Object.fromEntries(Object.entries(merged.craftTimers).map(([id, timer]) => [id, {
-      ...timer, t: (Number.isFinite(timer.t) ? Math.max(0, timer.t) : 0) *
-        (RECIPE_STATIONS[id] && merged.upgrades.craftTempo ? merged.settings.autoCraftSpeeds[id] || 1 : 1),
-    }]))
+  const batchCraft = state.batchCraftVersion === 1
+  merged.settings.processingModes = batchCraft
+    ? Object.fromEntries(Object.entries(state.settings?.processingModes || {})
+      .filter(([id, mode]) => Object.hasOwn(PROCESSING_STATION_MAP, id) && Object.hasOwn(PROCESSING_MODES, mode)))
+    : {}
+  if (!batchCraft) {
+    // 旧的半份工时不再换算，仍保留配方已完成的份数。
+    merged.craftTimers = Object.fromEntries(Object.entries(merged.craftTimers).map(([id, timer]) => [id, { made: timer?.made }]))
   }
-  merged.industryVersion = 1
+  merged.batchCraftVersion = 1
   merged.settings.craftReserves = Object.fromEntries(Object.entries(state.settings?.craftReserves || {})
     .filter(([id]) => Object.hasOwn(fresh.resources, id))
     .map(([id, value]) => [id, nonNegativeMoney(value)]))
@@ -219,6 +211,7 @@ export function migrateState(state, fresh, { preferMembers = false } = {}) {
   merged.settings.quickCrafts = normalizeQuickCrafts(merged.settings.quickCrafts)
   merged.ui = { ...fresh.ui, ...(state.ui || {}) }
   retireInfusionAltar(merged)
+  retireLivingBuildings(merged)
   retireBeastTaming(merged, state)
   mergeStorageBuildings(merged, state)
   // 读档保留增益，由在线/离线时间轴处理到期。
@@ -270,6 +263,36 @@ function mergeStorageBuildings(merged, original) {
  * 免得损坏的极端建筑数把读档卡死（正常存档的家园数远低于此）。
  */
 const REFUND_ITERATION_CAP = 4096
+
+const RETIRED_LIVING_BUILDINGS = [
+  { id: 'communalHall', name: '膳养堂', ratio: '1.32', cost: { wood: 180, cutStone: 60, herb: 100 } },
+  { id: 'quietGarden', name: '清幽园林', ratio: '1.38', cost: { ironMortar: 6, plank: 8, immortalHerb: 10 } },
+]
+
+function retireLivingBuildings(state) {
+  const removed = []
+  for (const { id, name, ratio, cost } of RETIRED_LIVING_BUILDINGS) {
+    const count = state.buildings[id]?.count
+    delete state.buildings[id]
+    if (!Number.isSafeInteger(count) || count <= 0) continue
+
+    // 旧档没有逐座付款记录。按原参考造价等比求和，保留小数与超仓库存。
+    const growth = money(ratio)
+    const scale = growth.pow(count).minus(1).div(growth.minus(1))
+    for (const [resource, unit] of Object.entries(cost)) {
+      state.resources[resource] = nonNegativeMoney(state.resources[resource]).plus(scale.times(unit))
+      state.seen[resource] = true
+      state.peak[resource] = moneyMax(nonNegativeMoney(state.peak[resource]), state.resources[resource])
+    }
+    state.stats.buildingsBuilt = Math.max(0, (state.stats.buildingsBuilt || 0) - count)
+    removed.push(`${name} ×${count}`)
+  }
+  if (!removed.length) return
+  const sequence = Number.isSafeInteger(state.logSeq) && state.logSeq >= 0 ? state.logSeq : 0
+  state.logSeq = Math.min(Number.MAX_SAFE_INTEGER, sequence + 1)
+  state.log.unshift({ id: state.logSeq, at: state.lastSaveAt, kind: 'info',
+    text: `已移除${removed.join('、')}，按原累计参考造价全额返还建材，超仓材料可正常消费。` })
+}
 
 /** 注灵台退役：先按原参考造价返还，再移除旧条目；重复读档不再补偿。 */
 function retireInfusionAltar(state) {

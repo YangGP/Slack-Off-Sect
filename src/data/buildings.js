@@ -139,7 +139,7 @@ const CORE_BUILDINGS = [
     group: 'craft',
     cost: { crystal: 10, plank: 20, arrayBase: 4, ore: 500 },
     priceRatio: 1.4,
-    desc: '晶核稳定凝聚边界，减少凝液与结晶损耗。每座提高灵液、灵晶制作产出各15%，提供1单位凝聚工位容量与2单位额外冷却容量。',
+    desc: '晶核稳定凝聚边界，减少凝液与结晶损耗。每座提高灵液、灵晶制作产出各15%，每座有效运行的凝炼阵提供2点加工冷却。',
     effects: { craftBonusByResource: { spiritLiquid: 0.15, crystal: 0.15 } },
     needs: { realm: 5, upgrades: ['crystalTheory', 'crystalCraft'] },
   },
@@ -212,17 +212,6 @@ const CORE_BUILDINGS = [
     needs: { buildings: [{ id: 'lumberYard', count: 1 }, { id: 'quarry', count: 1 }], upgrades: ['homePlanning'] },
   },
   {
-    id: 'communalHall',
-    name: '膳养堂',
-    glyph: '膳',
-    group: 'living',
-    cost: { wood: 180, cutStone: 60, herb: 100 },
-    priceRatio: 1.32,
-    desc: '分灶炊煮、药膳调养，弟子不必各自操持起居。每座宜居度 +8；灵气口粮照常消耗。',
-    effects: { habitability: 8 },
-    needs: { building: { id: 'herbGarden', count: 1 }, upgrades: ['quarryArt'] },
-  },
-  {
     id: 'cleansingBath',
     name: '净身灵池',
     glyph: '浴',
@@ -232,18 +221,6 @@ const CORE_BUILDINGS = [
     desc: '混灵土蓄水，灵液温养池水，清洁起居也洗去疲惫。每座宜居度 +10。',
     effects: { habitability: 10 },
     needs: { realm: 5, upgrades: ['waterSanitation', 'spiritMortarArt'] },
-  },
-  {
-    id: 'quietGarden',
-    name: '清幽园林',
-    glyph: '幽',
-    group: 'living',
-    cost: { ironMortar: 6, plank: 8, immortalHerb: 10 },
-    priceRatio: 1.38,
-    desc: '玄铁混灵土隔绝喧声，灵木与仙草分庭栽植，洞府之间也有清幽之地。每座宜居度 +14。',
-    effects: { habitability: 14 },
-    upkeepQi: 0.5, upkeepEnergy: 0.005, powerMult: 1.6,
-    needs: { realm: 6, upgrades: ['gardenDesign', 'ironMortarArt'] },
   },
 
   // ============ 仓储 ============
@@ -685,7 +662,7 @@ const CORE_BUILDING_DISPLAY_ORDER = [
   'spiritField', 'hut', 'lumberYard', 'granary', 'quarry', 'gatheringArray', 'herbGarden', 'ironFurnace', 'spiritQuarry', 'crystalArray',
   // 居所与宜居。
   'logHouse', 'mansion', 'caveDwelling',
-  'livingCourt', 'communalHall', 'cleansingBath', 'quietGarden',
+  'livingCourt', 'cleansingBath',
   // 仓储：基础库房、金丹法藏、炼虚洞天；谷仓保留在采矿场之前。
   'warehouse', 'arcaneVault', 'grotto',
   // 修行：研读、典籍收存、讲经观星、静修历练。
