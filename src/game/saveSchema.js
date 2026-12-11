@@ -16,6 +16,7 @@ import { normalizeAnalytics } from '@/game/analyticsState'
 import { D7_RULESET, normalizeFaithProgression } from '@/data/faith'
 import { normalizeKarmaProgression } from '@/data/karmaShop'
 import { normalizeSamsara, normalizeWorlds, normalizeChallenge } from '@/data/samsara'
+import { rebuildUnlocked } from './systems/karmaShop'
 
 /** 存档结构版本：v3 起金额字段以十进制字符串保存（v1/v2 为 JSON number）。 */
 export const SAVE_VERSION = 3
@@ -118,7 +119,7 @@ export function validateState(state, fresh) {
   result.invitations = Math.floor(safeNumber(result.invitations, 3, invitationCapacity(result)))
   result.invitationTimer = safeNumber(result.invitationTimer, 0, 21600)
   const plan = isRecord(result.rebuild) ? result.rebuild : fresh.rebuild
-  result.rebuild = { active: plan.active === true, buildings: numericMap(plan.buildings, BUILDING_MAP, true),
+  result.rebuild = { active: plan.active === true && rebuildUnlocked(result), buildings: numericMap(plan.buildings, BUILDING_MAP, true),
     upgrades: (Array.isArray(plan.upgrades) ? plan.upgrades : []).filter(id => Object.hasOwn(UPGRADE_MAP, id)), crafts: flags(plan.crafts, CRAFT_MAP) }
   // 兼容旧档模块字段：已注册模块统一启用
   const moduleFlags = sanitizeModuleFlags(state.settings?.modules)

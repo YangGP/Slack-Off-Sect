@@ -1,7 +1,7 @@
 import { planWorlds, finishWorldPlan, worldSegment } from './worldRules'
 import { WORLD_FACILITY_MAP } from '@/data/worldFacilities'
 import { SAMSARA, DAO_PERK_MAP, WORLD_MAP, FINAL_PREPARATION_COST, loyaltyCost, daoLevel, daoReward, rememberDisciple } from '@/data/samsara'
-import { karmaShopBonuses } from './karmaShop'
+import { karmaShopBonuses, rebuildUnlocked } from './karmaShop'
 import { CULTIVATION_ITEMS, cultivationRequired, newDisciple, recountDisciples } from '@/data/disciples'
 import { JOBS } from '@/data/jobs'
 import { ZERO, money, moneyMax } from '../decimal'
@@ -304,7 +304,7 @@ export function resolveChallenge(state, derived, reset = false) {
 /** 有界重建：每次最多买一座并研究一个条目，不免费恢复、不重新分配岗位。 */
 export function advanceRebuild(state, derived) {
   const plan = state.rebuild
-  if (!plan?.active || state.challenge.active) return false
+  if (!plan?.active || state.challenge.active || !rebuildUnlocked(state)) return false
   let changed = false
   for (const [id, count] of Object.entries(plan.buildings)) {
     if ((state.buildings[id]?.count || 0) >= count || !checkNeeds(state, BUILDING_MAP[id]?.needs)) continue

@@ -4,6 +4,7 @@ import { CONFIG } from '@/data/config'
 import { CRAFT_MAP, DEFAULT_QUICK_CRAFTS, normalizeQuickCrafts } from '@/data/crafts'
 import { RECIPE_STATIONS, PROCESSING_STATION_MAP, PROCESSING_MODES } from '@/data/industry'
 import { EVENT_MAP, getEventLevel } from '@/data/events'
+import { REBUILD_PERK_ID } from '@/data/karmaShop'
 import { ZERO, money, moneyClamp, moneyGt, moneyMax, moneyNonNegative } from './decimal'
 import { normalizeDisciples } from '@/data/disciples'
 import { WAREHOUSE_CAPACITY_VERSION, LEGACY_WAREHOUSE_IDS, LEGACY_STORAGE_DELTA } from '@/data/buildings'
@@ -214,6 +215,12 @@ export function migrateState(state, fresh, { preferMembers = false } = {}) {
   retireLivingBuildings(merged)
   retireBeastTaming(merged, state)
   mergeStorageBuildings(merged, state)
+  // 旧版正在执行的方案沿用权限。新版存档保存明确等级，读档时不再补发。
+  if (merged.rebuild?.active === true && Object.values(merged.rebuild.buildings || {}).some(count => Number.isFinite(count) && count >= 1) &&
+      !Object.hasOwn(state.karmaProgression?.levels || {}, REBUILD_PERK_ID)) {
+    merged.karmaProgression = { ...merged.karmaProgression,
+      levels: { ...merged.karmaProgression?.levels, [REBUILD_PERK_ID]: 1 } }
+  }
   // 读档保留增益，由在线/离线时间轴处理到期。
   return merged
 }

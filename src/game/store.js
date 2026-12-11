@@ -17,7 +17,7 @@ import { atLeast } from './numbers'
 import { ZERO, money, moneyFinite, moneyIsPositive, moneyNonNegative, moneySum } from './decimal'
 import { fmtAmount, fmtCost } from './format'
 import { cloneRuntime } from './clone'
-import { createSaveRepository, exportSave, parseImport } from './save'
+import { createSaveRepository, exportSave, parseImport, saveVersionNotice } from './save'
 import { createGame, createRuntime } from './runtime'
 import * as analytics from '@/analytics/collector'
 import { IS_DEV_PREVIEW, STORAGE_PREFIX } from './deployment'
@@ -39,6 +39,7 @@ export const derived = reactive(E.createDerived())
 export const ui = reactive({
   saveLoadError: '',
   saveRecoveryNotice: '',
+  versionUpdate: '',
   // D7：只存在旧代存档时的阻断提示（不加载、不结算、不覆盖）。
   rulesetBlock: null,
   analyticsConsent: IS_DEV_PREVIEW ? 'denied' : 'unknown',
@@ -133,6 +134,7 @@ export function initializeGame() {
     return null
   }
   restored = runtime.load()
+  ui.versionUpdate = saveVersionNotice(restored)
   applyAnalyticsConsent()
   // 采集在离线结算之前初始化：离线成功结算的秒数要计入本世时钟。
   analytics.initAnalytics({ state, derived, restored: !!restored, debug: ui.debug === true,
@@ -356,6 +358,13 @@ export function toast(text, kind = 'info') {
   toastHandle.unref?.()
   ui.toast = { text, kind, at: Date.now() }
   ui.message = text
+}
+
+function rebuildHint() {
+  if (!Object.keys(state.rebuild.buildings).length) return ''
+  return E.rebuildUnlocked(state)
+    ? '。重建已暂停，可在仙途商店启用'
+    : '。可在仙途商店修持《重建法契》解锁重建'
 }
 
 // ============================================================
@@ -651,13 +660,14 @@ export const actions = {
       }
     }
     if (ok) toast(`突破成功：${REALMS[state.realm].name}`, 'good')
-    else toast((state.stats.breakthroughDeaths || 0) > deaths ? '身死道消，仙缘减半，已重开' : '突破未成，请查看宗门纪事', 'bad')
+    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，仙缘减半，已重开${rebuildHint()}`, 'bad')
+    else toast('突破未成，请查看宗门纪事', 'bad')
     saveNow()
     return ok
   },
   /**
    * 转世重修：化神期起可做，清空的东西与飞升完全一样（资源 / 弟子 / 建筑 /
-   * 修真 / 技艺·法宝 / 境界），只结算仙缘。门槛低 → 到手少（化神期约 22 点）。
+   * 修真 / 技艺·法宝 / 境界），按本世累计灵机和境界等因素结算仙缘。
    * 与飞升的分工见 docs/DESIGN.md「转世与飞升」。
    */
   reincarnate() {
@@ -676,7 +686,7 @@ export const actions = {
     analytics.beginRun('reincarnation', { debug: ui.debug === true })
     E.pushLog(state, `自【${name}】转世重修，携仙缘 ${fmtAmount(gain)} 点再入红尘`, 'realm')
     saveNow()
-    toast(`转世成功，获得仙缘 ${fmtAmount(gain)}`, 'good')
+    toast(`转世成功，获得仙缘 ${fmtAmount(gain)}${rebuildHint()}`, 'good')
     return true
   },
   ascend() {
@@ -698,7 +708,7 @@ export const actions = {
     analytics.beginRun('ascension', { debug: ui.debug === true })
     E.pushLog(state, `自【${name}】叩开天门，却未独去。携仙缘 ${fmtAmount(gain)} 点、道果 ${fmtAmount(daoGain)} 颗重返人间，再为同道开山门`, 'realm')
     saveNow()
-    toast(`飞升归来，携仙缘 ${fmtAmount(gain)} 与 ${fmtAmount(daoGain)} 颗道果`, 'good')
+    toast(`飞升归来，携仙缘 ${fmtAmount(gain)} 与 ${fmtAmount(daoGain)} 颗道果${rebuildHint()}`, 'good')
     return true
   },
   /** 事件弹窗：打开/关闭只影响会话 UI，不改变待决事件。 */
@@ -764,6 +774,7 @@ export const actions = {
     ui.saveLoadError = ''
     saveNow()
     if (recovering || !runtime.running) startLoop()
+    ui.versionUpdate = saveVersionNotice(next)
     toast(ui.saveRecoveryNotice || '读档成功', 'good')
     return true
   },
@@ -771,6 +782,7 @@ export const actions = {
     if (ui.rulesetBlock) return false
     resetEventPrompt()
     if (!repository.clear()) return false
+    ui.versionUpdate = ''
     cancelOfflineProgress()
     const recovering = !!ui.saveLoadError
     ui.saveLoadError = ''
@@ -858,14 +870,17 @@ export const actions = {
       resetEventPrompt()
       analytics.endRun(snapshot, { reason: 'reincarnation', karmaGain: result.karma, daoGain: result.dao })
       analytics.beginRun('reincarnation', { debug: ui.debug === true })
+      toast(`已开启新一世${rebuildHint()}`)
     }
     E.recompute(state, derived)
     saveNow()
     return result
   },
   setRebuild(value) {
+    if (value === true && !E.rebuildUnlocked(state)) return false
     state.rebuild.active = value === true
     saveNow()
+    return true
   },
   huntSetSupply(value) {
     state.hunting.settings.useSupply = value === true

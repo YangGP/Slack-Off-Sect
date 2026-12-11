@@ -7,13 +7,14 @@
  * 关键口径：**已修持花掉的仙缘不再计入产出乘区**（karmaMultipliers 只吃余额），
  * 「囤加成 vs 买特权」是本系统的核心决策。
  *
- * 定价采用首价×增长率^已购等级，保留小数；新旧共14项。
+ * 定价采用首价×增长率^已购等级，保留小数。
  * 买满所需轮数取决于经营策略，尚未完成长期校准。
  */
 
 import { ZERO, moneyNonNegative } from '../game/decimal.js'
 
 export const KARMA_PROGRESSION_VERSION = 1
+export const REBUILD_PERK_ID = 'rebuildPact'
 
 /**
  * 永久修持条目。effect 为每级数值，规则层按等级线性求和：
@@ -27,6 +28,12 @@ export const KARMA_PROGRESSION_VERSION = 1
  *   deathKeepBonus   身死保留仙缘比例加成（在 0.5 基础上加百分点）
  */
 export const KARMA_PERKS = [
+  {
+    id: REBUILD_PERK_ID, name: '重建法契', glyph: '契', baseCost: 5, growth: 1, max: 1,
+    effect: {},
+    desc: '永久解锁重建方案。每次开启新一世后，可在仙途商店手动启用。',
+    needs: {},
+  },
   {
     id: 'foundationEcho', name: '道基共鸣', glyph: '基', baseCost: 8, growth: 1.5, max: 5,
     effect: { buildingDiscount: 0.03 },

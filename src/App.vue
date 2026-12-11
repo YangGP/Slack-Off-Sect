@@ -1,7 +1,7 @@
 <script setup>
 import { SECT_STORY } from '@/data/narrative'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { state, derived, view, ui, actions } from '@/game/store'
+import { state, derived, view, ui, actions, toast } from '@/game/store'
 import { fmtCost, fmtAmount, fmtPercent, fmtTime } from '@/game/format'
 import { enough } from '@/game/pricing'
 import { resourceName } from '@/data/resources'
@@ -89,6 +89,7 @@ const analyticsDialogOpen = computed(() => !ui.rulesetBlock && !ui.offlineLoadin
 // 可信操作开启活跃窗口，窗口内随机延迟展示事件，点击本身不直接触发弹窗。
 const externalBlocked = computed(() => !!ui.rulesetBlock || !!ui.saveLoadError || ui.offlineLoading
   || !!ui.offlineReport || ui.analyticsConsent === 'unknown' || ui.analyticsFailureOpen || ui.changelogOpen)
+
 const promptShown = new Set()
 let promptTimer = null
 let promptMuteUntil = 0
@@ -188,6 +189,11 @@ function onVisibilityChange() {
   if (document.visibilityState !== 'visible') hidePrompt()
 }
 onMounted(() => {
+  watch([externalBlocked, () => ui.versionUpdate], ([blocked, message]) => {
+    if (blocked || !message) return
+    ui.versionUpdate = ''
+    toast(message)
+  }, { immediate: true })
   // 原生 confirm 没有事件可监听：临时包一层，确认期间与确认后短时间内不弹事件框。
   const nativeConfirm = window.confirm
   if (typeof nativeConfirm === 'function') {

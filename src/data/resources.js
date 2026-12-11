@@ -151,7 +151,7 @@ const CORE_RESOURCES = [
     color: '#b9c7e8',
     baseMax: 20,
     storageWeight: 0.05,
-    desc: '石材上以灵纸起稿、再刻入导灵纹的营造构件。高塔与奇观的砌体用它承托阵纹。',
+    desc: '用符箓在石材上印入导灵纹的营造构件。高塔与奇观的砌体用它承托阵纹。',
   },
   {
     id: 'spiritMortar',
