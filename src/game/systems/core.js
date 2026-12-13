@@ -16,6 +16,7 @@ import { getEventLevel } from '@/data/events'
 import { UPGRADE_MAP } from '@/data/upgrades'
 import { isEntryEnabled } from '@/data/modules'
 import { karmaShopBonuses } from './karmaShop'
+import { knowledgeFeedback } from './knowledge'
 
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v
@@ -101,15 +102,11 @@ export function createDerived() {
     daoMult: ONE,
     craftBonus: 0,
     craftSpeed: 1,
-    autoCraftSpeeds: {},
-    autoCraftSpeedUnlocked: false,
     craftBonusByResource: {},
     industrial: false,
-    processingCapacity: {},
-    processingCapacityRatio: {},
-    processingPowerCapacity: 0,
-    processingCoolingCapacity: 0,
-    energyCraftUnlocked: false,
+    processingCoolingCapacity: CONFIG.PROCESSING_BASE_COOLING,
+    processingFuelDiscount: {},
+    condensationCoolingDiscount: 0,
     craftSpeedByRecipe: {},
     craftCostReduction: {},
     disasterGuard: 0,
@@ -118,7 +115,7 @@ export function createDerived() {
     consumeReduction: 0,
     arrivalBonus: 0,
     breakthroughDiscount: 0,
-    /** 突破失败后身死概率减免（百分点），由香火线《愿力护道》等累加 */
+    /** 突破失败后身死概率减免（百分点），由香火线《凝愿护身》等累加 */
     tribulationSafety: 0,
     offlineHours: CONFIG.OFFLINE_CAP_HOURS,
     autoCraftUnlocked: false,
@@ -141,6 +138,8 @@ export function createDerived() {
     huntSuccessBonus: 0,
     huntYieldBonus: 0,
     huntCostReduction: 0,
+    huntInjuryReduction: 0,
+    fortuneBonus: 0,
   }
 }
 
@@ -349,8 +348,8 @@ export function scaleCost(cost, factor) {
 
 /**
  * 购买第 n 座（从 0 开始计数）建筑的价格；指数涨价用 Decimal.pow，不先丢精度。
- * discount 是仙缘修持「道基共鸣」的造价折扣（0~1，取自 karmaShopBonuses），乘 (1−discount)；
- * 拆除退款等名义价场景不传折扣，保持原价（买入打折、退款不打折，往返净亏损，无套利）。
+ * discount 为调用者传入的合成固定折扣，乘 (1−discount)；
+ * 建造与拆除共用动作开始时的折扣，退款另取50%，不追溯历史购买价。
  */
 export function buildingPriceAt(meta, index, discount = 0) {
   const factor = money(meta.priceRatio || 1.15).pow(index).times(ONE.minus(money(discount)))
@@ -371,7 +370,15 @@ export function buildingCostFrom(meta, from, count, discount = 0) {
 export function buildingCost(state, id, count = 1) {
   const meta = pricedBuildingMeta(state, id)
   if (!meta) return {}
-  return buildingCostFrom(meta, countOf(state, id), count, karmaShopBonuses(state).buildingDiscount)
+  return buildingCostFrom(meta, countOf(state, id), count, buildingDiscounts(state, id).total)
+}
+
+/** 涨价率由 pricedBuildingMeta 处理，固定折扣分别乘算。 */
+export function buildingDiscounts(state, id) {
+  const permanent = karmaShopBonuses(state).buildingDiscount
+  const knowledge = money(buildingMeta(state, id)?.cost?.arrayDiagram || 0).gt(0)
+    ? knowledgeFeedback(state).buildingDiscount : 0
+  return { permanent, knowledge, total: ONE.minus(ONE.minus(permanent).times(ONE.minus(knowledge))) }
 }
 
 export function pricedBuildingMeta(state, id) {
@@ -394,7 +401,7 @@ export function maxAffordable(state, id, cap = 500) {
   const meta = pricedBuildingMeta(state, id)
   if (!meta) return 0
   const from = countOf(state, id)
-  const discount = karmaShopBonuses(state).buildingDiscount
+  const discount = buildingDiscounts(state, id).total
   const running = {}
   let n = 0
   for (; n < cap; n++) {
@@ -505,10 +512,9 @@ export function treasureMult(state, entry) {
 /**
  * 法宝祭炼的花费：**材料价 × 1.7^k + 灵机 × 1.7^k**。
  *
- * 技艺层的炼成花费里只有「打了三折的灵机」（手艺主要靠材料练，§12.12），
- * 而**祭炼仍然按原来的灵机量收**（`refine.insight`）—— 它本来就是「打坐参悟、把法宝温养出灵性」，
- * 也是后期灵机的主要去处。炼成价里那点灵机**不重复计入**祭炼，所以祭炼的灵机部分 =
- * `refine.insight × 1.7^k`，与 §12.6 那张累计表一致。
+ * 法宝炼成只花材料；祭炼沿用炼成材料价并增加 `refine.insight`，
+ * 另在指定等级追加 refine.materials。各项费用按对应起始等级递增，
+ * 仙缘修持《祭器心得》只折减其中的灵机部分。
  */
 export function refineCost(state, id) {
   const meta = UPGRADE_MAP[id]

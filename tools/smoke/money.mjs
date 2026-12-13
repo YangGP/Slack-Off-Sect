@@ -149,8 +149,8 @@ export function moneyDomain({ ok, section }) {
     const upgraded = restoreSave(v2, { now })
     ok('v2 → v3：金额升级为 Decimal', upgraded.resources.qi.eq(money('1234.5')) && upgraded.karma.eq(money(321)))
     ok('v2 → v3：资源小数原样保留', upgraded.resources.stone.eq(money('17.9')) && upgraded.dao.eq(money(2)))
-    ok('v2 → v3：不重建弟子个体、保留培养状态', upgraded.disciples.members.length === 2 &&
-      upgraded.disciples.members[0].name === '林清禾' && upgraded.disciples.members[1].mentored === true)
+    ok('v2 → v3：保留弟子个体并清理已移除的传功标记', upgraded.disciples.members.length === 2 &&
+      upgraded.disciples.members[0].name === '林清禾' && !Object.hasOwn(upgraded.disciples.members[1], 'mentored'))
     ok('v2 → v3：口粮累计迁入 Decimal 且不截断', upgraded.disciples.members[0].totalQiConsumed.eq(money('4.5')))
 
     // 损坏字段与非法语法隔离

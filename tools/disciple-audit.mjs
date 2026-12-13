@@ -2,7 +2,7 @@ import { setGameContext } from '../src/game/context.js'
 import { createInitialState } from '../src/game/state.js'
 import * as E from './engine-fixture.mjs'
 import { createBot } from './player-bot.mjs'
-import { trainDisciples, enrollMentored } from './disciple-training.mjs'
+import { trainDisciples } from './disciple-training.mjs'
 import { REALMS } from '../src/data/realms.js'
 import { cultivationRequired, SPIRITUAL_ROOT_MAP } from '../src/data/disciples.js'
 
@@ -11,11 +11,11 @@ const seeds = String(process.argv[3] || 12345).split(',').map(Number)
 const mode = process.argv[4] || 'protected'
 const roots = process.argv[5] || 'calibrated'
 const trainings = String(process.argv[6] || 'off').split(',')
-const TRAININGS = ['off', 'mentor', 'aid', 'both']
+const TRAININGS = ['off', 'aid']
 if (!(hours > 0 && hours <= 168) || seeds.length === 0 || seeds.some(seed => !Number.isInteger(seed) || seed < 0 || seed > 4294967295) ||
   !['off', 'protected', 'greedy'].includes(mode) || !['calibrated', 'triple'].includes(roots) ||
   trainings.some(training => !TRAININGS.includes(training))) {
-  throw new Error('参数：小时(0,168] 种子(逗号分隔的uint32) off/protected/greedy calibrated/triple [off|mentor|aid|both,...]')
+  throw new Error('参数：小时(0,168] 种子(逗号分隔的uint32) off/protected/greedy calibrated/triple [off|aid,...]；旧传功模式已移除，不续接旧测量策略。')
 }
 const randomStream = initial => {
   let value = initial
@@ -32,8 +32,7 @@ function runOnce(seed, training) {
   const derived = E.createDerived()
   E.recompute(state, derived)
   const bot = createBot(state, derived)
-  const mentorOn = training === 'mentor' || training === 'both'
-  const aidOn = training === 'aid' || training === 'both'
+  const aidOn = training === 'aid'
   const report = { hours, seed, mode, roots, training, events: false, karma: 0, dao: 0, decisionSeconds: 5, trainingSeconds: 60,
     attempts: 0, success: 0, failed: 0, reserved: 0, spent: {}, starvingSeconds: 0, lostDisciples: 0, waitingHours: 0,
     trainingQiSpent: 0, trainingActiveSeconds: 0, qiGained: 0, trainingQiShare: 0, mentoredPeak: 0,
@@ -53,10 +52,6 @@ function runOnce(seed, training) {
     if (roots === 'triple') for (const member of state.disciples.members) member.spiritualRoot = 'triple'
     if (t % 5 === 0) bot.act()
     if (t % 60 === 0) {
-      if (mentorOn) {
-        const enrolled = enrollMentored(state, derived)
-        report.mentoredPeak = Math.max(report.mentoredPeak, enrolled.mentored)
-      }
       if (mode !== 'off') {
         const result = trainDisciples(state, derived, { mode, random: discipleRandom, aid: aidOn,
           onAttempt: (member, { result: attempt, armed, bonus }) => {
@@ -98,7 +93,7 @@ function runOnce(seed, training) {
           counts, rootCounts, waiting, upkeep: E.moneyToNumber(derived.upkeep),
           qiIncome: E.moneyToNumber(derived.rates.qi), netQi: E.moneyToNumber(derived.netQi),
           trainingCost: E.moneyToNumber(derived.trainingCost), trainingActive: derived.trainingActive,
-          mentoredCount: state.disciples.members.filter(member => member.mentored).length,
+          mentoredCount: 0, // 兼容旧报告字段，传功模式已移除。
           aidPending: state.disciples.members.filter(member => (member.aidBonus || 0) > 0).length,
           netQiPerPop: E.moneyToNumber(derived.netQi) / Math.max(1, state.disciples.total),
           success: report.success, failed: report.failed, starvingSeconds: report.starvingSeconds, lostDisciples: report.lostDisciples }

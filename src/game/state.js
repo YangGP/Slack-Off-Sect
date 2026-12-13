@@ -64,13 +64,13 @@ export function createInitialState(now = Date.now()) {
      */
     treasureLevels: {},
     /**
-     * 自动制作的计时：{ 配方id: { t, made } }
-     *   t    距离下一份已经攒了多久（秒，最多攒到单件耗时，不会爆发）
+     * 自动制作的计时：{ 配方id: { wait, made } }
+     *   wait  距离下一次加工还有多少秒
      *   made 这一轮自动做了几份（界面显示用）
      */
     craftTimers: {},
     craftOrders: {},
-    industryVersion: 1,
+    batchCraftVersion: 1,
     qiLiquidVersion: 2,
     alchemyProgressionVersion: 1,
     legacyNineTurnPill: false,
@@ -147,20 +147,16 @@ export function createInitialState(now = Date.now()) {
       autoTalentJobs: true,
       // 招募模式：'auto' 弟子自动前来（默认）／'manual' 主动招募（需《招贤纳士》解锁）
       recruitMode: 'auto',
-      // 培养预算（需《传功授业》）：传功与自动突破不得击穿「upkeep × N 秒」的灵气底线（0 关闭，可调 0–300）
+      // 自动突破不得击穿「upkeep × N 秒」的灵气底线（保留旧设置标识）。
       trainingQiFloorSeconds: 30,
       // 宗门破境材料保留：开启时批量突破与自动突破不得动用宗门下一境破境材料（单人手动不受限）
       sectBreakthroughReserve: true,
-      // 传功人数上限：setMentored 开关时校验，达上限拒绝本次开启，不自动补位
-      mentorLimit: 20,
       // 自动突破（需《因材施教》）：开启后有效离线也执行；旧档默认关闭。
       autoBreakthrough: false,
       // 目标境界上限：'sect' 不高于当前宗门境界（默认），或具体境界下标（止步该境）
       autoBreakthroughCap: 'sect',
       // 适用人选：'focus' 仅重点名单（默认）／'all' 全部弟子
       autoBreakthroughScope: 'focus',
-      autoCraftSpeeds: {},
-      craftWeights: {},
       processingModes: {},
       offlineProgress: true,
       // 匿名平衡统计：关闭后立即停止发送，不补发。
@@ -183,6 +179,7 @@ export function createInitialState(now = Date.now()) {
       skillFilter: 'all',
       craftFilter: 'all',
       collapsedResourceGroups: {},
+      huntResourceVisibility: {},
     },
   }
 }
@@ -279,7 +276,7 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     state.craftProgress = {}
     state.craftTimers = {}
     state.craftOrders = {}
-    state.industryVersion = 1
+    state.batchCraftVersion = 1
     state.warehouseCapacityVersion = WAREHOUSE_CAPACITY_VERSION
     state.legacyWarehouseCounts = { depot: 0, mysticVault: 0 }
     state.warehouseMergeVersion = STORAGE_MERGE_VERSION

@@ -1,42 +1,21 @@
 <script setup>
 /**
- * 技艺页：数值修饰层。
- * 里面有两类条目：
- *   技艺 —— 自己练出来的手艺（引气诀、伐木要术…），门禁看建筑
- *   法宝 —— 由修真研究解锁、炼成的器物（聚灵幡、飞剑、护山阵盘…），门禁看修真
- * 技艺掌握加工配方与专业效率，法宝提供可祭炼的加成；用筛选区分。
+ * 技艺页：数值修饰层（工艺优化，一级应用）。
+ * 自己练出来的手艺 —— 通用产量、仓储、灵机、防灾等普适增益，门禁看建筑；
+ * 法宝已拆至藏宝阁（TreasurePanel），本页只展示技艺。
  */
-import { computed } from 'vue'
-import { state } from '@/game/store'
-import { TECHNIQUES } from '@/data/techniques'
 import UpgradeTable from './UpgradeTable.vue'
+import { TECHNIQUES } from '@/data/techniques'
 
-const FILTERS = [
-  { id: 'all', name: '全部' },
-  { id: 'skill', name: '技艺' },
-  { id: 'treasure', name: '法宝' },
-]
-
-const filter = computed(() => state.ui.skillFilter || 'all')
-const list = computed(() => {
-  const f = filter.value
-  // 香火专属条目只在香火页出现，避免两处重复购买。
-  const base = TECHNIQUES.filter((t) => t.page !== 'faith')
-  if (f === 'treasure') return base.filter((t) => t.kind === 'treasure')
-  if (f === 'skill') return base.filter((t) => t.kind !== 'treasure')
-  return base
-})
+// 香火专属条目只在香火页出现，避免两处重复购买。
+const list = TECHNIQUES.filter((t) => t.page !== 'faith')
 </script>
 
 <template>
   <UpgradeTable
     :list="list"
     kind="technique"
-    title="技艺与法宝"
+    title="技艺"
     hint="掌握工艺，强化专业产出"
-    :filters="FILTERS"
-    :filter="filter"
-    filter-key="skillFilter"
-    note="法宝随对应研究逐步开放"
   />
 </template>

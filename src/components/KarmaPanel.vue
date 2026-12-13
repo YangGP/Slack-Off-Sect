@@ -10,22 +10,24 @@ import { computed } from 'vue'
 import { state, derived, actions } from '@/game/store'
 import { fmt, fmtAmount, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyGte } from '@/game/decimal'
-import { KARMA_PERKS } from '@/data/karmaShop'
+import { KARMA_PERKS, REBUILD_PERK_ID } from '@/data/karmaShop'
 import { DAO_PERKS } from '@/data/samsara'
 import { daoPerkCost, daoLevel } from '@/game/engine'
-import { karmaNeedsMet, karmaNeedsText, karmaShopBonuses, perkCost, rebirthCount, karmaMultipliers } from '@/game/engine'
+import { karmaNeedsMet, karmaNeedsText, karmaShopBonuses, perkCost, rebirthCount, karmaMultipliers, rebuildUnlocked } from '@/game/engine'
 
 const balance = computed(() => money(state.karma ?? ZERO))
 const totalSpent = computed(() => money(state.karmaProgression?.totalSpent ?? ZERO))
 const rebirths = computed(() => rebirthCount(state))
 const daoRows = computed(() => DAO_PERKS.map(meta => ({ meta, cost: daoPerkCost(state, meta.id), level: daoLevel(state, meta.id) })))
 const perkGroup = id => ({ constructionLineage: '建设', artisanLegacy: '加工', powerCalibration: '供能', worldMaterialThrift: '小界', refinementInsight: '祭炼', archiveWorkflow: '知识' }[id] || '轮回与重建')
-const daoGroup = id => ({ measuredNurture: '供养', efficientMentoring: '传功', pillAssimilation: '资源培养', peacefulRecovery: '猎场', invitationReserve: '招募', personalAidThrift: '个人护道' }[id] || (id.startsWith('hunt') ? '猎场资格' : '成长'))
+const daoGroup = id => ({ measuredNurture: '供养', efficientMentoring: '服丹培养', pillAssimilation: '服丹培养', peacefulRecovery: '猎场', invitationReserve: '招募', personalAidThrift: '个人护道' }[id] || (id.startsWith('hunt') ? '猎场资格' : '成长'))
 /** 当前生效的修持效果汇总（只看等级，与余额无关）。 */
 const bonuses = computed(() => karmaShopBonuses(state))
 /** 头部乘区读派生层：宿慧/因果田等已在 recompute 里并入。 */
 const productionMult = computed(() => derived.karmaMult ?? 1)
 const storageMult = computed(() => derived.karmaStorageMult ?? 1)
+const canRebuild = computed(() => rebuildUnlocked(state))
+const hasRebuildPlan = computed(() => Object.keys(state.rebuild.buildings).length > 0)
 
 const perkRows = computed(() => KARMA_PERKS.map(meta => {
   const level = state.karmaProgression?.levels?.[meta.id] | 0
@@ -34,7 +36,7 @@ const perkRows = computed(() => KARMA_PERKS.map(meta => {
   const after = karmaMultipliers(balance.value.minus(cost).gte(0) ? balance.value.minus(cost) : ZERO)
   const current = karmaMultipliers(balance.value)
   return {
-    meta, level, cost,
+    meta, level, cost, isRebuildPact: meta.id === REBUILD_PERK_ID,
     productionAfter: after.karmaMult.plus(money(derived.karmaMult).minus(current.karmaMult)).plus(meta.effect.karmaRatio || 0),
     storageAfter: after.karmaStorageMult.times(1 + bonuses.value.storageRatio + (meta.effect.storageRatio || 0)),
     affordable: moneyGte(balance.value, cost),
@@ -100,16 +102,16 @@ function missingText(missing) {
         <div v-for="row in perkRows" :key="row.meta.id" class="small karma-entry">
           <div class="karma-entry-head">
             <HoverTip :label="row.meta.name" :description="row.meta.desc" /> {{ row.level }}/{{ row.meta.max }} <span class="dim">· {{ perkGroup(row.meta.id) }}</span>
-            <span v-if="row.level >= row.meta.max" class="good">已圆满</span>
+            <span v-if="row.level >= row.meta.max" class="good">{{ row.isRebuildPact ? '已解锁' : '已圆满' }}</span>
           </div>
           <div v-if="row.affordable && row.level < row.meta.max" class="small dim">购买后仙缘产出倍率 ×{{ fmt(row.productionAfter) }}，有限仓储 ×{{ fmt(row.storageAfter) }}<span v-if="row.productionAfter.lt(productionMult)" class="bad"> · 余额减少会降低当前产出，请结合权益选择</span></div>
-          <div class="btn-row karma-actions">
-            <span class="small">下一级 {{ fmtAmount(row.cost) }} 仙缘</span>
+          <div v-if="!row.isRebuildPact || row.level < row.meta.max" class="btn-row karma-actions">
+            <span class="small">{{ row.isRebuildPact ? '解锁' : '下一级' }} {{ fmtAmount(row.cost) }} 仙缘</span>
             <button
               class="btn"
               :disabled="row.level >= row.meta.max || !row.affordable || !row.ready"
               @click="actions.buyKarmaPerk(row.meta.id)"
-            >升级</button>
+            >{{ row.isRebuildPact ? '修持' : '升级' }}</button>
             <span v-if="row.missing.length" class="small bad">{{ missingText(row.missing) }}</span>
             <span v-else-if="row.ready && !row.affordable && row.level < row.meta.max" class="small dim">仙缘不足</span>
           </div>
@@ -120,7 +122,9 @@ function missingText(missing) {
       <div class="box-head"><HoverTip label="重建方案"><template #tip>沿用上一世建筑、研究与加工偏好，按真实前置和库存逐步重建，不改派弟子。</template></HoverTip></div>
       <div class="box-body small">
 
-        <button class="btn" :disabled="!Object.keys(state.rebuild.buildings).length" @click="actions.setRebuild(!state.rebuild.active)">{{ state.rebuild.active ? '暂停重建' : '启用重建' }}</button>
+        <p v-if="!canRebuild" class="small dim">在上方永久修持中取得《重建法契》后，可启用重建。</p>
+        <p v-else-if="!hasRebuildPlan" class="small dim">暂无重建方案。重开后可沿用上一世的建设记录。</p>
+        <button v-else class="btn" @click="actions.setRebuild(!state.rebuild.active)">{{ state.rebuild.active ? '暂停重建' : '启用重建' }}</button>
       </div>
     </div>
   </div>

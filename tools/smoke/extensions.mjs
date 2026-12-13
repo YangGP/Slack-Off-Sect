@@ -1,6 +1,6 @@
 import * as E from '../engine-fixture.mjs'
 import { runIndustryChecks } from '../industry-check.mjs'
-import { runDiscipleChecks, budgetUnlockRegression, focusPriorityRegression } from '../disciple-check.mjs'
+import { runDiscipleChecks, budgetUnlockRegression, focusPriorityRegression, cultivationItemsRegression } from '../disciple-check.mjs'
 import { runTalentChecks } from '../talent-check.mjs'
 import { runAutoTalentChecks } from '../auto-talent-check.mjs'
 import { runPowerChecks } from '../power-check.mjs'
@@ -22,6 +22,7 @@ export function discipleScenarios({ ok, close, section }) {
 }
 
 export const discipleBudgetRegression = harness => budgetUnlockRegression(E, harness)
+export const discipleCultivationRegression = harness => cultivationItemsRegression(E, harness)
 export const discipleFocusRegression = harness => focusPriorityRegression(E, harness)
 
 export async function offlineScenarios({ ok, section }) {

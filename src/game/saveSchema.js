@@ -1,4 +1,5 @@
 import { RESOURCE_MAP, RESOURCE_GROUPS } from '@/data/resources'
+import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { BUILDING_MAP, WAREHOUSE_CAPACITY_VERSION, LEGACY_WAREHOUSE_IDS } from '@/data/buildings'
 import { buildingMeta, PRODUCTION_STAGES } from '@/data/productionStages'
 import { invitationCapacity } from '@/data/samsara'
@@ -15,6 +16,7 @@ import { normalizeAnalytics } from '@/game/analyticsState'
 import { D7_RULESET, normalizeFaithProgression } from '@/data/faith'
 import { normalizeKarmaProgression } from '@/data/karmaShop'
 import { normalizeSamsara, normalizeWorlds, normalizeChallenge } from '@/data/samsara'
+import { rebuildUnlocked } from './systems/karmaShop'
 
 /** 存档结构版本：v3 起金额字段以十进制字符串保存（v1/v2 为 JSON number）。 */
 export const SAVE_VERSION = 3
@@ -22,7 +24,7 @@ export const SAVE_VERSION = 3
 const CORE_SAVE_FIELDS = [
   'version', 'createdAt', 'lastTickAt', 'lastSaveAt', 'resources', 'seen', 'peak',
   'disciples', 'arrivalTimer', 'totalDays', 'treasureLevels', 'craftTimers', 'craftOrders',
-  'uncappedCraftVersion', 'warehouseCapacityVersion', 'legacyWarehouseCounts', 'warehouseMergeVersion', 'legacyStorage', 'industryVersion', 'qiLiquidVersion', 'alchemyProgressionVersion', 'scriptureArchiveVersion', 'beastRetirementVersion', 'buildings', 'starterHutBuilt', 'starterHutStanding', 'upgrades',
+  'uncappedCraftVersion', 'warehouseCapacityVersion', 'legacyWarehouseCounts', 'warehouseMergeVersion', 'legacyStorage', 'batchCraftVersion', 'qiLiquidVersion', 'alchemyProgressionVersion', 'scriptureArchiveVersion', 'beastRetirementVersion', 'buildings', 'starterHutBuilt', 'starterHutStanding', 'upgrades',
   'upgradeEnabled', 'achievements', 'craftProgress', 'autoCraft', 'craftTargets', 'realm', 'legacyNineTurnPill',
   'karma', 'dao', 'habitabilityPenalty', 'starvationTimer', 'leaveTimer', 'buffs',
   'pendingChoice', 'affairs', 'log', 'logSeq', 'nextEventAt', 'stats', 'settings', 'analytics', 'ui',
@@ -117,7 +119,7 @@ export function validateState(state, fresh) {
   result.invitations = Math.floor(safeNumber(result.invitations, 3, invitationCapacity(result)))
   result.invitationTimer = safeNumber(result.invitationTimer, 0, 21600)
   const plan = isRecord(result.rebuild) ? result.rebuild : fresh.rebuild
-  result.rebuild = { active: plan.active === true, buildings: numericMap(plan.buildings, BUILDING_MAP, true),
+  result.rebuild = { active: plan.active === true && rebuildUnlocked(result), buildings: numericMap(plan.buildings, BUILDING_MAP, true),
     upgrades: (Array.isArray(plan.upgrades) ? plan.upgrades : []).filter(id => Object.hasOwn(UPGRADE_MAP, id)), crafts: flags(plan.crafts, CRAFT_MAP) }
   // 兼容旧档模块字段：已注册模块统一启用
   const moduleFlags = sanitizeModuleFlags(state.settings?.modules)
@@ -171,7 +173,8 @@ export function validateState(state, fresh) {
   result.autoCraft = flags(result.autoCraft, CRAFT_MAP)
   result.craftTimers = Object.fromEntries(Object.entries(result.craftTimers)
     .filter(([id, timer]) => Object.hasOwn(CRAFT_MAP, id) && isRecord(timer))
-    .map(([id, timer]) => [id, { t: safeNumber(timer.t), made: Math.floor(safeNumber(timer.made)) }]))
+    .map(([id, timer]) => [id, { made: Math.floor(safeNumber(timer.made)),
+      ...(Number.isFinite(timer.wait) ? { wait: safeNumber(timer.wait) } : {}) }]))
   result.stats = Object.fromEntries(Object.entries(fresh.stats).map(([key]) => {
     if (key === 'crafted') return [key, moneyMap(result.stats.crafted, RESOURCE_MAP)]
     if (STATS_MONEY_KEYS.includes(key)) return [key, moneyValue(result.stats[key])]
@@ -201,7 +204,6 @@ export function validateState(state, fresh) {
   result.settings.modules = moduleFlags
   result.settings.craftReservePercent = safeNumber(result.settings.craftReservePercent, 20, 100)
   result.settings.trainingQiFloorSeconds = safeNumber(result.settings.trainingQiFloorSeconds, 30, 300)
-  result.settings.mentorLimit = Math.floor(safeNumber(result.settings.mentorLimit, 20, 999))
   // 自动突破的目标上限与适用人选：非法值回默认（'sect'／'focus'），开关本身随布尔清单归一化。
   result.settings.autoBreakthroughCap = Number.isInteger(result.settings.autoBreakthroughCap) &&
     result.settings.autoBreakthroughCap >= 1 && result.settings.autoBreakthroughCap < REALMS.length
@@ -213,5 +215,10 @@ export function validateState(state, fresh) {
     isRecord(result.ui.collapsedResourceGroups) ? result.ui.collapsedResourceGroups : {},
     Object.fromEntries(RESOURCE_GROUPS.map(group => [group.id, group])),
   )
+  const huntVisibility = result.ui.huntResourceVisibility
+  result.ui.huntResourceVisibility = isRecord(huntVisibility)
+    ? Object.fromEntries(Object.entries(huntVisibility)
+      .filter(([id, visible]) => HUNT_SIDEBAR_RESOURCES.includes(id) && typeof visible === 'boolean'))
+    : {}
   return result
 }

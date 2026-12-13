@@ -24,7 +24,8 @@ const argumentNames = {
   wallSeconds: 'wall-seconds', totalWallSeconds: 'total-wall-seconds', traceLimit: 'trace-limit', decisionSeconds: 'decision-seconds',
   batchActions: 'batch-actions', reincarnateRealm: 'reincarnate-realm',
   reincarnatePreparation: 'reincarnate-preparation', stopRealm: 'stop-realm',
-  sampleSeconds: 'sample-seconds', stopAfterReincarnation: 'stop-after-reincarnation',
+  sampleSeconds: 'sample-seconds', stopAfterReincarnation: 'stop-after-reincarnation', contentBalance: 'content-balance',
+  shop: 'shop', shopKarmaBudget: 'shop-karma-budget', shopDaoBudget: 'shop-dao-budget',
 }
 const argumentKeys = Object.fromEntries(Object.entries(argumentNames).map(([key, name]) => [name, key]))
 
@@ -32,7 +33,7 @@ export function pacingOptions(args = []) {
   const result = { hours: 168, seed: 1, outcomes: 'natural', aids: 'full', faith: 'off', visits: 'active',
     events: 0, lives: 1, wallSeconds: 600, totalWallSeconds: 0, traceLimit: 1000, projects: 'stage', labor: 'reference', specialization: 'on', reserve: 'legacy', decisionSeconds: 5, batchActions: 1,
     reincarnations: 0, reincarnateRealm: 6, reincarnatePreparation: 'none', stopRealm: 0, details: 'full', record: false,
-    sampleSeconds: 1800, stopAfterReincarnation: false }
+    sampleSeconds: 1800, stopAfterReincarnation: false, contentBalance: false, shop: 'none', shopKarmaBudget: 0, shopDaoBudget: 0 }
   for (const arg of args) {
     const match = /^--([a-z-]+)=(.+)$/.exec(arg)
     if (!match) throw Error(`无效测量参数：${arg}`)
@@ -61,6 +62,9 @@ export function pacingOptions(args = []) {
     result.stopRealm > 0 && (result.reincarnations > 0 || result.lives > 1) ||
     !['full', 'decisions'].includes(result.details) || typeof result.record !== 'boolean' ||
     !Number.isInteger(result.sampleSeconds) || result.sampleSeconds < 60 || result.sampleSeconds > 1800 ||
+    typeof result.contentBalance !== 'boolean' || !['none','open','fixed'].includes(result.shop) ||
+    !Number.isFinite(result.shopKarmaBudget) || result.shopKarmaBudget < 0 ||
+    !Number.isFinite(result.shopDaoBudget) || result.shopDaoBudget < 0 ||
     result.stopAfterReincarnation && (result.reincarnations < 1 || result.stopRealm > 0)) throw Error('测量参数超出允许范围')
   return result
 }
@@ -134,7 +138,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   let life = 1, lifeStart = 0, stopReason = 'horizon'
   let previousObservation = null, previousTraceKey = null, nextDecisionAt = 0, interactionCount = 0
   const state = saved?.state || createInitialState(now), derived = saved?.derived || E.createDerived()
-  const recorder = options.record ? createResourceRecorder({ options, root: control.recordRoot, resume: control.resume, ...control.recorderOptions }) : null
+  const recorder = options.record ? createResourceRecorder({ options, root: control.recordRoot, resume: control.derived ? null : control.resume, ...control.recorderOptions }) : null
   // 事件和突破使用独立随机流，不让事件抽签改变成对样本的突破随机序列。
   const eventRandom = createSeededRandom((options.seed ^ 0x9e3779b9) >>> 0, saved?.eventRng), breakthroughRandom = createSeededRandom(options.seed, saved?.breakthroughRng)
   let mode = 'online'
@@ -145,6 +149,10 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   const lastResourceReady = {}
   const continuousReady = {}
   const decisionSummary = { reserveCounts: {}, researchSpending: {}, buildingSpending: {}, breakthroughSpending: {}, buildingsBought: {}, particleInvestments: [], immortalInvestments: [] }
+  const adviceActions = []
+  const shopActions = []
+  let adviceSignature = null
+  let adviceRecipeKey = null
   const recordInvestment = (quote, flow) => {
     if (!quote) return
     const immortal = quote.resource === 'immortalForce'
@@ -357,6 +365,69 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     }
     if (changed) E.recompute(state, derived)
   }
+  const adviceStep = () => {
+    if (!options.contentBalance || !derived.craftTargetsUnlocked) return
+    const autoIds = Object.keys(state.autoCraft || {}).filter(id => state.autoCraft[id] === true && derived.availableCrafts.includes(id)).sort()
+    const recipeKey = `${life}:${autoIds.join(',')}`
+    if (adviceRecipeKey === recipeKey) return
+    const advice = E.craftAdvice(state, derived)
+    if (!advice || advice.signature === adviceSignature) return
+    const reserveIds = advice.reserves.filter(row => row.selected).map(row => row.id)
+    const targetIds = advice.targets.filter(row => row.selected).map(row => row.id)
+    if (!reserveIds.length && !targetIds.length) { adviceSignature = advice.signature; adviceRecipeKey = recipeKey; return }
+    const before = { reserves: numbers(state.settings.craftReserves), targets: numbers(state.craftTargets) }
+    const ok = E.applyCraftAdvice(state, derived, { signature: advice.signature, reserveIds, targetIds })
+    if (!ok) { adviceSignature = null; return }
+    adviceSignature = advice.signature
+    adviceRecipeKey = recipeKey
+    adviceActions.push({ seconds: elapsed, life, realm: state.realm,
+      reserveIds, targetIds,
+      before, after: { reserves: numbers(state.settings.craftReserves), targets: numbers(state.craftTargets) },
+      reason: 'auto-recipe-set-change' })
+  }
+  const shopStep = () => {
+    if (options.shop === 'none') return
+    if (!state.samsara.shopOpen) {
+      const beforeDaoHeart = num(state.resources.daoHeart)
+      if (E.openDaoShop(state, derived)) {
+        shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'open', costDaoHeart: 1,
+          beforeDaoHeart, afterDaoHeart: num(state.resources.daoHeart) })
+      }
+      return
+    }
+    if (options.shop !== 'fixed') return
+    let karmaSpent = shopActions.filter(row => row.kind === 'karma').reduce((sum, row) => sum + row.cost, 0)
+    for (const id of ['pastLifeWisdom', 'artisanLegacy', 'archiveWorkflow']) {
+      if (E.perkLevel(state, id) > 0) continue
+      const cost = E.perkCost(state, id)
+      if (karmaSpent + num(cost) > options.shopKarmaBudget) continue
+      if (E.buyKarmaPerk(state, id)) {
+        karmaSpent += num(cost)
+        shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'karma', id, cost: num(cost),
+          balance: num(state.karma) })
+      }
+    }
+    let daoSpent = shopActions.filter(row => row.kind === 'dao').reduce((sum, row) => sum + row.cost, 0)
+    for (const id of ['cultivation', 'measuredNurture', 'efficientMentoring']) {
+      if (E.daoLevel(state, id) > 0) continue
+      const cost = E.daoPerkCost(state, id)
+      if (daoSpent + num(cost) > options.shopDaoBudget) continue
+      if (E.buyDaoPerk(state, derived, id)) {
+        daoSpent += num(cost)
+        shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'dao', id, cost: num(cost),
+          balance: num(state.dao) })
+      }
+    }
+  }
+  const bootstrapStep = () => {
+    if (state.realm !== 0 || E.countOf(state, 'hut') > 0) return
+    const wood = num(state.resources.wood || 0), qi = num(state.resources.qi || 0)
+    if (wood >= 60 || qi < 20) return
+    const recipe = CRAFTS.find(c => c.id === 'growWood')
+    if (!recipe || !E.isCraftUnlocked(state, recipe)) return
+    const copies = Math.ceil((60 - wood) / Math.max(1e-9, num(E.craftYield(derived, recipe))))
+    E.craft(state, derived, 'growWood', { times: copies })
+  }
   const chooseEvent = () => {
     if (!state.pendingChoice) return
     const event = EVENT_MAP[state.pendingChoice.id]
@@ -393,7 +464,10 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     if (reincarnate()) return
     if (E.canAscend(state)) return
     if (options.labor === 'active' && elapsed % 60 === 0) allocateLabor()
+    bootstrapStep()
     bot.act()
+    adviceStep()
+    shopStep()
     if (reincarnate()) return
     if (options.labor === 'active' && elapsed % 60 === 0) allocateLabor()
     faithStep()
@@ -456,9 +530,11 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     wallSpent: (saved?.wallSpent || 0) + (performance.now() - started) / 1000, wallBudgetChanges,
     eventRng: eventRandom.snapshot(), breakthroughRng: breakthroughRandom.snapshot(),
     nextCheckpoint, checkpointRealm,
-    firstReach, firstReadiness, attempts, ascensions, reincarnations, deaths, checkpoints, trace, exposure, firstFacilities, firstOutput, faithActions, lastResourceReady, continuousReady, decisionSummary, firstAcquired, storageMilestones, elapsed, now, lastAttempt, activeSeconds, cappedSeconds, life, lifeStart, previousObservation, previousTraceKey, nextDecisionAt, interactionCount, traceDropped, decisionCount, buildDecision, decision, lastProgressAt, maxActionGapSeconds, pendingStorageMilestone, firstDaoHeart, spentFaith, spentVow, spentDaoHeart })
+    firstReach, firstReadiness, attempts, ascensions, reincarnations, deaths, checkpoints, trace, exposure, firstFacilities, firstOutput, faithActions, lastResourceReady, continuousReady, decisionSummary, firstAcquired, storageMilestones, elapsed, now, lastAttempt, activeSeconds, cappedSeconds, life, lifeStart, previousObservation, previousTraceKey, nextDecisionAt, interactionCount, traceDropped, decisionCount, buildDecision, decision, lastProgressAt, maxActionGapSeconds, pendingStorageMilestone, firstDaoHeart, spentFaith, spentVow, spentDaoHeart, adviceActions, shopActions, adviceSignature, adviceRecipeKey })
   if (saved) {
-    ;({ elapsed, now, lastAttempt, activeSeconds, cappedSeconds, life, lifeStart, previousObservation, previousTraceKey, nextDecisionAt, interactionCount, traceDropped, decisionCount, buildDecision, decision, lastProgressAt, maxActionGapSeconds, pendingStorageMilestone, firstDaoHeart, spentFaith, spentVow, spentDaoHeart } = saved)
+    ;({ elapsed, now, lastAttempt, activeSeconds, cappedSeconds, life, lifeStart, previousObservation, previousTraceKey, nextDecisionAt, interactionCount, traceDropped, decisionCount, buildDecision, decision, lastProgressAt, maxActionGapSeconds, pendingStorageMilestone, firstDaoHeart, spentFaith, spentVow, spentDaoHeart, adviceSignature, adviceRecipeKey } = saved)
+    const savedAdviceActions = saved.adviceActions || []
+    Object.assign(shopActions, saved.shopActions || [])
     Object.assign(firstReach, saved.firstReach)
     Object.assign(firstReadiness, saved.firstReadiness)
     Object.assign(attempts, saved.attempts)
@@ -476,6 +552,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     Object.assign(decisionSummary, saved.decisionSummary)
     Object.assign(firstAcquired, saved.firstAcquired)
     Object.assign(storageMilestones, saved.storageMilestones)
+    Object.assign(adviceActions, savedAdviceActions || [])
     nextCheckpoint = saved.nextCheckpoint; checkpointRealm = saved.checkpointRealm
     restoreRuntimeCounters(state, saved.counters)
   }
@@ -570,14 +647,14 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   if (options.details === 'decisions') E.recompute(state, derived)
   if (recorder) checkpointPath = saveCheckpoint()
   const recording = recorder ? recorder.finish(state, { completed: complete(), stopReason, elapsed: now, derived }) : null
-  return { strategy: PACING_STRATEGY, options, completed: complete(), stopReason,
+  return { strategy: options.contentBalance ? 'content-balance-v2' : PACING_STRATEGY, options, derived: control.derived || null, completed: complete(), stopReason,
     simulatedSeconds: elapsed, wallSeconds: (performance.now() - started) / 1000,
     cumulativeWallSeconds: (saved?.wallSpent || 0) + (performance.now() - started) / 1000,
     wallBudgetChanges,
     activeSeconds, cappedSeconds, firstReach, firstReadiness, attempts, ascensions, reincarnations, deaths, checkpoints,
     firstFacilities, firstOutput, firstAcquired, storageMilestones, exposure, lastResourceReady, maxActionGapSeconds, firstDaoHeartSeconds: firstDaoHeart,
     faith: { spentFaith: num(spentFaith), spentVow: num(spentVow), spentDaoHeart: num(spentDaoHeart), actions: faithActions },
-    interactionCount, decisionCount, decisionSummary, trace, traceDropped, final: snapshot(), economy: economyAssessment(state, derived), recording, checkpointPath,
+    interactionCount, decisionCount, decisionSummary, adviceActions, shopActions, trace, traceDropped, final: snapshot(), economy: economyAssessment(state, derived), recording, checkpointPath,
     runtimeState: control.includeRuntime ? capture() : undefined,
     boundaries: [`每${options.decisionSeconds}秒集中执行至多${options.batchActions}步；玩家即时制作；阶段项目按真实动作建设`,
       '互市按本境可行来源补料；需要信符时暂停天赋自动分工，手动维持执符使；活跃分工保留该岗位',

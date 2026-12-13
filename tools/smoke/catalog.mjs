@@ -6,7 +6,9 @@ import { JOBS } from '../../src/data/jobs.js'
 import { HUNT_FIELDS } from '../../src/modules/hunting/data.js'
 import { CULTIVATION, ALL_UPGRADES, UPGRADE_MAP } from '../../src/data/upgrades.js'
 import { TECHNIQUES } from '../../src/data/techniques.js'
+import { TREASURES } from '../../src/data/treasures.js'
 import { CRAFTS } from '../../src/data/crafts.js'
+import { CULTIVATION_ITEMS } from '../../src/data/disciples.js'
 import { ACHIEVEMENTS } from '../../src/data/achievements.js'
 import { EVENTS } from '../../src/data/events.js'
 import { REALMS } from '../../src/data/realms.js'
@@ -59,9 +61,9 @@ export function dataIntegrity({ ok, section }) {
     ok('修真解锁的建筑都存在', !badUnlock, badUnlock || '')
 
     // ---- 两层（修真 / 技艺·法宝）的分工与链式前置 ----
-    ok('两层 id 不重复', new Set(ALL_UPGRADES.map((u) => u.id)).size === ALL_UPGRADES.length)
-    const unlockApps = ['unlockBuildings', 'autoCraft', 'autoCraftSpeedControl', 'autoCondenseLiquid', 'offlineHours', 'arrivalBonus', 'ascendBonus', 'karmaRatio']
-    const pureNumeric = ['storageRatio', 'buildingStorageRatio', 'ratio', 'ratioAll', 'jobRatio', 'storage', 'storageAll', 'habitability', 'habitabilityPerHousing', 'consumeRatio', 'craftBonus', 'craftBonusByResource', 'disasterGuard', 'disasterGuardByResource', 'craftSpeedByRecipe', 'craftCostReduction', 'processingCapacityRatio', 'processingPowerCapacity', 'processingCoolingRatio', 'huntSuccessBonus', 'huntYieldBonus', 'huntCostReduction', 'tribulationSafety']
+    ok('完整研究与应用目录 id 不重复', new Set(ALL_UPGRADES.map((u) => u.id)).size === ALL_UPGRADES.length)
+    const unlockApps = ['unlockBuildings', 'autoCraft', 'autoCondenseLiquid', 'offlineHours', 'arrivalBonus', 'ascendBonus', 'karmaRatio']
+    const pureNumeric = ['storageRatio', 'buildingStorageRatio', 'ratio', 'ratioAll', 'jobRatio', 'storage', 'storageAll', 'habitability', 'habitabilityPerHousing', 'consumeRatio', 'craftBonus', 'craftBonusByResource', 'disasterGuard', 'disasterGuardByResource', 'craftSpeedByRecipe', 'craftCostReduction', 'processingFuelDiscount', 'processingCoolingBonus', 'processingCoolingRatio', 'huntSuccessBonus', 'huntYieldBonus', 'huntCostReduction', 'tribulationSafety']
     // 两线重组（CRAFT-PROGRESSION.md#研究与解锁）：解锁/系统效果仍全部由修真页的主线与经营节点承担
     const artUnlocks = CULTIVATION.filter((u) => Object.keys(u.effects || {}).some((k) => unlockApps.includes(k)))
     ok(
@@ -69,12 +71,16 @@ export function dataIntegrity({ ok, section }) {
       artUnlocks.length >= 30,
       `${artUnlocks.length}/${CULTIVATION.length}`,
     )
-    const skillLeaks = TECHNIQUES.filter((u) => Object.keys(u.effects || {}).some((k) => unlockApps.includes(k)))
-    ok('技艺/法宝层不含任何解锁/系统效果', skillLeaks.length === 0, skillLeaks.map((u) => u.id).join(','))
-    const skillPure = TECHNIQUES.filter((u) => Object.keys(u.effects || {}).every((k) => pureNumeric.includes(k) || k === 'breakthroughDiscount'))
-    ok('技艺/法宝效果只强化数值，配方由前置条件绑定工艺', skillPure.length === TECHNIQUES.length)
+    const numericApplications = [...TECHNIQUES, ...TREASURES]
+    const effectLayers = u => [u.effects || {}, ...(u.refineUnlocks || []).map(row => row.effects || {})]
+    const skillLeaks = numericApplications.filter((u) => effectLayers(u).some(ef => Object.keys(ef).some((k) => unlockApps.includes(k))))
+    ok('技艺和法宝保留批量档位入口，基础自动制作仍由修真解锁',
+      skillLeaks.length === 0 && TECHNIQUES.some(u => u.id === 'craftTempo') &&
+      TREASURES.some(u => u.id === 'energyCore'), skillLeaks.map((u) => u.id).join(','))
+    const skillPure = numericApplications.filter((u) => effectLayers(u).every(ef => Object.keys(ef).every((k) => pureNumeric.includes(k) || ['breakthroughDiscount', 'huntInjuryReduction', 'fortuneBonus'].includes(k))))
+    ok('技艺/法宝及祭炼解锁只强化数值，配方由前置条件绑定工艺', skillPure.length === numericApplications.length)
 
-  // 技艺层的炼成花费只用「资源 + 高级资源」，不吃灵机；法宝的祭炼仍然要灵机
+  // 技艺消耗灵机，法宝炼成纯材料；不用全目录总价比例判断平衡。
   {
     const advanced = ['pill', 'talisman', 'artifact']
     const skillInsight = TECHNIQUES.reduce((s, t) => s + (t.cost.insight || 0), 0)
@@ -85,16 +91,15 @@ export function dataIntegrity({ ok, section }) {
       TECHNIQUES.filter((t) => !t.cost.insight).map((t) => t.name).join('、') || '每条都有',
     )
     ok(
-      '但灵机被压到修真层的一半以下（主要成本让给材料）',
-      // 修真树按 CRAFT-PROGRESSION.md#研究与解锁 铺满时间线之后，它的灵机总量自然会远超技艺层，
-      // 所以这里只守「技艺层的灵机不许超过修真层的一半」这条设计规则，不再守下限。
-      skillInsight / cultInsight <= 0.5 && skillInsight / cultInsight > 0,
+      '研究与应用报价为有限非负数，且均有实际投入',
+      ALL_UPGRADES.every(u => Object.values(u.cost).every(v => Number.isFinite(v) && v >= 0) &&
+        Object.values(u.cost).some(v => v > 0)) && skillInsight > 0 && cultInsight > 0,
       `技艺 ${skillInsight} vs 修真 ${cultInsight}（${((skillInsight / cultInsight) * 100).toFixed(0)}%）`,
     )
     const resOf = (t) => Object.keys(t.cost).filter((r) => r !== 'insight')
     ok(
-      '每条技艺 / 法宝只要 1~4 种资源（灵机另算）',
-      TECHNIQUES.every((t) => resOf(t).length >= 1 && resOf(t).length <= 4),
+      '普通技艺允许仅灵机报价，法宝仍需1~4种实物（灵机另算）',
+      [...TECHNIQUES, ...TREASURES].every((t) => resOf(t).length >= (t.kind === 'treasure' ? 1 : 0) && resOf(t).length <= 4),
       TECHNIQUES.map((t) => `${t.name} ${resOf(t).length}`).join(' '),
     )
     ok(
@@ -102,17 +107,18 @@ export function dataIntegrity({ ok, section }) {
       TECHNIQUES.filter((t) => advanced.some((a) => t.cost[a])).length >= 8,
       TECHNIQUES.filter((t) => advanced.some((a) => t.cost[a])).map((t) => t.name).join('、'),
     )
-    const treasures = TECHNIQUES.filter((t) => t.kind === 'treasure')
+    const treasures = TREASURES
     ok(
-      '每件法宝都有祭炼基数，移除驭兽铃后合计76,750灵机',
-      treasures.every((t) => (t.refine?.insight || 0) > 0) &&
-        treasures.reduce((s, t) => s + t.refine.insight, 0) === 76750,
+      '每件法宝都有祭炼基数，含百草囊合计77,350灵机',
+      treasures.length === 25 &&
+        treasures.every((t) => (t.refine?.insight || 0) > 0) &&
+        treasures.reduce((s, t) => s + t.refine.insight, 0) === 77350,
       `${treasures.reduce((s, t) => s + (t.refine?.insight || 0), 0)}（${treasures.length} 件）`,
     )
     ok(
-      '祭炼的灵机不打折（法宝的 refine.insight 大于炼成价里的灵机）',
-      treasures.every((t) => t.refine.insight > t.cost.insight),
-      treasures.map((t) => `${t.name} 炼成${t.cost.insight}/祭炼${t.refine.insight}`).slice(0, 4).join('、'),
+      '材料炼形、灵机炼意（法宝炼成价只含材料，祭炼才花灵机）',
+      treasures.every((t) => (t.refine?.insight || 0) > 0 && t.cost?.insight == null),
+      treasures.filter((t) => t.cost?.insight != null).map((t) => t.name).join('、'),
     )
     // 祭炼一次的花费里必须出现灵机（这是「法宝祭炼维持灵机要求」的落地检查）
     const s8 = newGame()
@@ -128,12 +134,12 @@ export function dataIntegrity({ ok, section }) {
       TECHNIQUES.some((u) => (u.needs?.upgrades || []).some((id) => CULTIVATION.some((a) => a.id === id))),
     )
 
-    // ---- 法宝：由修真解锁的器物（对标猫国工坊里那些「造出来的加成」）----
-    const treasures = TECHNIQUES.filter((t) => t.kind === 'treasure')
-    const plainSkills = TECHNIQUES.filter((t) => t.kind !== 'treasure')
+    // ---- 法宝：由技艺解锁的器物（对标猫国工坊里那些「造出来的加成」）----
+    const treasures = TREASURES
+    const plainSkills = TECHNIQUES
     ok(
-      '法宝是一批独立条目',
-      treasures.length >= 10 && plainSkills.length >= 10,
+      '法宝是一批独立条目（已自技艺页拆出）',
+      treasures.length >= 10 && plainSkills.length >= 10 && TECHNIQUES.every((t) => t.kind !== 'treasure'),
       `${treasures.length} 件法宝 / ${plainSkills.length} 条技艺`,
     )
     // 法宝可经技艺承接修真成果（如聚灵幡 → 引气诀 → 灵源考），整条前置链仍须有效。
@@ -155,7 +161,7 @@ export function dataIntegrity({ ok, section }) {
     // 清单用于避免无意把通用技艺迁入修真页，符文原理见 docs/CRAFT-PROGRESSION.md。
     const MIGRATED_NUMERIC_IDS = [
       'woodworking', 'steelWorking', 'arrayAssembly', 'crystalCraft',
-      'mahayanaArt', 'qiRune', 'craftTempo', 'paperArt', 'paperWorks',
+      'mahayanaArt', 'qiRune', 'paperArt', 'paperWorks',
       // 主线数值节点：灵气纯化的纯度增益
       'qiPurify',
       // 修真应用：灵流采集 / 仓储 / 灵能高阶的数值节点
@@ -163,6 +169,8 @@ export function dataIntegrity({ ok, section }) {
       'fieldTillage', 'quarryArt', 'homePlanning', 'waterSanitation', 'gardenDesign',
       // 土木工艺：专业制作增益（营造 / 石作成规，见 CRAFT-PROGRESSION.md#材料研究与兼容）
       'stoneWorks', 'earthArt', 'earthEssence', 'grottoArt',
+      // 笔符精研：镇岳符改挂技艺后，符法精微转为符箓产出增益（2026-10-28）
+      'talismanLore',
 
     ]
     const numericCult = CULTIVATION.filter((c) => Object.keys(c.effects || {}).some((k) => pureNumeric.includes(k)))
@@ -266,7 +274,8 @@ export function resourceSourcesAndSinks({ ok, section }) {
       sourced.add(world.out)
       for (const res of Object.keys(world.cost)) sunk.add(res)
     }
-    for (const res of ['innerCore', 'spiritCore', 'huntSupply', 'clearMarrow', 'worldSand', 'heavenBrick']) sunk.add(res)
+    for (const { id } of CULTIVATION_ITEMS) sunk.add(id)
+    for (const res of ['huntSupply', 'huntRecovery', 'huntCharm', 'clearMarrow', 'worldSand', 'heavenBrick']) sunk.add(res)
 
     const noSource = RESOURCES.filter((r) => !prestige.has(r.id) && !exchange.has(r.id) && !sourced.has(r.id)).map((r) => r.name)
     const noSink = RESOURCES.filter(

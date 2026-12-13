@@ -6,8 +6,10 @@ import { JOBS } from '@/data/jobs'
 import { BUILDINGS } from '@/data/buildings'
 import { CULTIVATION, ALL_UPGRADES } from '@/data/upgrades'
 import { TECHNIQUES } from '@/data/techniques'
+import { TREASURES } from '@/data/treasures'
 import { ACHIEVEMENTS } from '@/data/achievements'
 import { MODULE_MAP, isModuleEnabled } from '@/data/modules'
+import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '@/data/realms'
 import { createInitialState, resetForAscension, resetForReincarnation } from './state'
 import * as E from './engine'
@@ -15,7 +17,7 @@ import { atLeast } from './numbers'
 import { ZERO, money, moneyFinite, moneyIsPositive, moneyNonNegative, moneySum } from './decimal'
 import { fmtAmount, fmtCost } from './format'
 import { cloneRuntime } from './clone'
-import { createSaveRepository, exportSave, parseImport } from './save'
+import { createSaveRepository, exportSave, parseImport, saveVersionNotice } from './save'
 import { createGame, createRuntime } from './runtime'
 import * as analytics from '@/analytics/collector'
 import { IS_DEV_PREVIEW, STORAGE_PREFIX } from './deployment'
@@ -37,6 +39,7 @@ export const derived = reactive(E.createDerived())
 export const ui = reactive({
   saveLoadError: '',
   saveRecoveryNotice: '',
+  versionUpdate: '',
   // D7：只存在旧代存档时的阻断提示（不加载、不结算、不覆盖）。
   rulesetBlock: null,
   analyticsConsent: IS_DEV_PREVIEW ? 'denied' : 'unknown',
@@ -131,6 +134,7 @@ export function initializeGame() {
     return null
   }
   restored = runtime.load()
+  ui.versionUpdate = saveVersionNotice(restored)
   applyAnalyticsConsent()
   // 采集在离线结算之前初始化：离线成功结算的秒数要计入本世时钟。
   analytics.initAnalytics({ state, derived, restored: !!restored, debug: ui.debug === true,
@@ -356,6 +360,13 @@ export function toast(text, kind = 'info') {
   ui.message = text
 }
 
+function rebuildHint() {
+  if (!Object.keys(state.rebuild.buildings).length) return ''
+  return E.rebuildUnlocked(state)
+    ? '。重建已暂停，可在仙途商店启用'
+    : '。可在仙途商店修持《重建法契》解锁重建'
+}
+
 // ============================================================
 // 对外动作
 // ============================================================
@@ -477,25 +488,28 @@ export const actions = {
     E.clearJobs(state, derived)
     afterAction('所有弟子回家歇着了', 'info')
   },
+  assignTalentJobsOnce() {
+    const changed = E.autoAssignTalentJobs(state, { manual: true })
+    if (changed) E.recompute(state, derived)
+    afterAction(changed ? `已按岗位专长调整 ${changed} 名弟子的分工` : '当前分工无需调整', 'info')
+  },
   assignDisciples(ids, roleId) {
     if (!E.assignDisciples(state, derived, ids, roleId)) return false
     afterAction('所选弟子的岗位已调整', 'good')
     return true
   },
-  breakthroughDisciples(ids) {
-    const result = E.breakthroughDisciples(state, derived, ids)
+  breakthroughDisciples(ids, respectReserve = false) {
+    const result = E.breakthroughDisciples(state, derived, ids, undefined, respectReserve)
     afterAction(`突破成功 ${result.success} 人，失败 ${result.failed} 人${result.reserved ? '；已保留宗门破境材料，停止' : result.insufficient ? '；材料不足，已停止' : ''}`, result.insufficient || result.reserved ? 'bad' : 'info')
     return result
   },
-  setMentored(ids, value) {
-    const limit = state.settings.mentorLimit ?? 20
-    const existing = new Set(state.disciples.members.map(member => member.id))
-    // 传功人数上限在开关时校验：统计本次真正需要开启的人数，与实际改动数对比即可识别「到上限被拦」。
-    const wanted = value === true ? ids.filter(id => existing.has(id) && state.disciples.members.find(member => member.id === id).mentored !== true).length : 0
-    const changed = E.setMentored(state, derived, ids, value)
-    if (changed) afterAction(value ? `已开始传功 ${changed} 人` : `已停止传功 ${changed} 人`, 'info')
-    if (value === true && changed < wanted) toast(`已达传功人数上限（${limit}），本次开启 ${changed} 人`, 'bad')
-    return changed
+  feedDisciples(ids, resource, amount) {
+    const result = E.feedDisciples(state, derived, ids, resource, amount)
+    if (result.applied) {
+      afterAction(`${result.applied} 名弟子服用${RESOURCE_MAP[resource].name} ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
+      saveNow()
+    } else toast(result.reason, 'bad')
+    return result
   },
   setDiscipleFocus(ids, value) {
     const changed = E.setDiscipleFocus(state, derived, ids, value)
@@ -599,6 +613,13 @@ export const actions = {
       saveNow()
     }
   },
+  applyCraftAdvice(selection) {
+    if (!E.applyCraftAdvice(state, derived, selection)) return false
+    E.recompute(state, derived)
+    saveNow()
+    toast('已应用所选挂机建议，可继续手动调整', 'good')
+    return true
+  },
   setAllAutoCraft(enabled) {
     if (!E.setAllAutoCraft(state, derived, enabled)) {
       toast('需参悟《心有灵犀》或取得首颗道果', 'bad')
@@ -639,13 +660,14 @@ export const actions = {
       }
     }
     if (ok) toast(`突破成功：${REALMS[state.realm].name}`, 'good')
-    else toast((state.stats.breakthroughDeaths || 0) > deaths ? '身死道消，仙缘减半，已重开' : '突破未成，请查看宗门纪事', 'bad')
+    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，仙缘减半，已重开${rebuildHint()}`, 'bad')
+    else toast('突破未成，请查看宗门纪事', 'bad')
     saveNow()
     return ok
   },
   /**
    * 转世重修：化神期起可做，清空的东西与飞升完全一样（资源 / 弟子 / 建筑 /
-   * 修真 / 技艺·法宝 / 境界），只结算仙缘。门槛低 → 到手少（化神期约 22 点）。
+   * 修真 / 技艺·法宝 / 境界），按本世累计灵机和境界等因素结算仙缘。
    * 与飞升的分工见 docs/DESIGN.md「转世与飞升」。
    */
   reincarnate() {
@@ -664,7 +686,7 @@ export const actions = {
     analytics.beginRun('reincarnation', { debug: ui.debug === true })
     E.pushLog(state, `自【${name}】转世重修，携仙缘 ${fmtAmount(gain)} 点再入红尘`, 'realm')
     saveNow()
-    toast(`转世成功，获得仙缘 ${fmtAmount(gain)}`, 'good')
+    toast(`转世成功，获得仙缘 ${fmtAmount(gain)}${rebuildHint()}`, 'good')
     return true
   },
   ascend() {
@@ -686,7 +708,7 @@ export const actions = {
     analytics.beginRun('ascension', { debug: ui.debug === true })
     E.pushLog(state, `自【${name}】叩开天门，却未独去。携仙缘 ${fmtAmount(gain)} 点、道果 ${fmtAmount(daoGain)} 颗重返人间，再为同道开山门`, 'realm')
     saveNow()
-    toast(`飞升归来，携仙缘 ${fmtAmount(gain)} 与 ${fmtAmount(daoGain)} 颗道果`, 'good')
+    toast(`飞升归来，携仙缘 ${fmtAmount(gain)} 与 ${fmtAmount(daoGain)} 颗道果${rebuildHint()}`, 'good')
     return true
   },
   /** 事件弹窗：打开/关闭只影响会话 UI，不改变待决事件。 */
@@ -752,6 +774,7 @@ export const actions = {
     ui.saveLoadError = ''
     saveNow()
     if (recovering || !runtime.running) startLoop()
+    ui.versionUpdate = saveVersionNotice(next)
     toast(ui.saveRecoveryNotice || '读档成功', 'good')
     return true
   },
@@ -759,6 +782,7 @@ export const actions = {
     if (ui.rulesetBlock) return false
     resetEventPrompt()
     if (!repository.clear()) return false
+    ui.versionUpdate = ''
     cancelOfflineProgress()
     const recovering = !!ui.saveLoadError
     ui.saveLoadError = ''
@@ -846,18 +870,30 @@ export const actions = {
       resetEventPrompt()
       analytics.endRun(snapshot, { reason: 'reincarnation', karmaGain: result.karma, daoGain: result.dao })
       analytics.beginRun('reincarnation', { debug: ui.debug === true })
+      toast(`已开启新一世${rebuildHint()}`)
     }
     E.recompute(state, derived)
     saveNow()
     return result
   },
   setRebuild(value) {
+    if (value === true && !E.rebuildUnlocked(state)) return false
     state.rebuild.active = value === true
     saveNow()
+    return true
   },
   huntSetSupply(value) {
     state.hunting.settings.useSupply = value === true
     saveNow()
+  },
+  huntSetCharm(value) {
+    state.hunting.settings.useCharm = value === true
+    saveNow()
+  },
+  healHuntInjury(id) {
+    const healed = E.healHuntInjury(state, id)
+    if (healed) saveNow()
+    return healed
   },
   diplomacyBatch(sectId, count = 1) {
     const result = E.tradeBatch(state, derived, sectId, count)
@@ -901,18 +937,15 @@ export const actions = {
       saveNow()
       return true
     }
-    if (key === 'trainingQiFloorSeconds' || key === 'sectBreakthroughReserve' || key === 'mentorLimit') {
-      // 培养预算（需《传功授业》）：灵气底线影响传功门控，改动后立即重算；上限与材料保留只影响动作结算。
+    if (key === 'trainingQiFloorSeconds' || key === 'sectBreakthroughReserve') {
+      // 自动突破灵气底线与培养材料保留沿用旧档设置。
       if (!derived.discipleTrainingUnlocked) return false
       if (key === 'trainingQiFloorSeconds') {
         const seconds = Number.isFinite(Number(value)) ? Math.max(0, Math.min(300, Math.floor(Number(value)))) : 30
         state.settings.trainingQiFloorSeconds = seconds
         E.recompute(state, derived)
-      } else if (key === 'sectBreakthroughReserve') {
-        state.settings.sectBreakthroughReserve = value === true
       } else {
-        const limit = Number.isFinite(Number(value)) ? Math.max(0, Math.min(999, Math.floor(Number(value)))) : 20
-        state.settings.mentorLimit = limit
+        state.settings.sectBreakthroughReserve = value === true
       }
       saveNow()
       return true
@@ -964,17 +997,6 @@ export const actions = {
     saveNow()
     return true
   },
-  setAutoCraftSpeed(recipeId, speed) {
-    if (!E.setAutoCraftSpeed(state, derived, recipeId, speed)) return false
-    saveNow()
-    toast(`${CRAFT_MAP[recipeId].name}自动速度 ×${speed}`, 'good')
-    return true
-  },
-  setCraftWeight(recipeId, weight) {
-    if (!E.setCraftWeight(state, derived, recipeId, Number(weight))) return false
-    saveNow()
-    return true
-  },
   setProcessingMode(stationId, mode) {
     if (!E.setProcessingMode(state, derived, stationId, mode)) return false
     saveNow()
@@ -986,7 +1008,7 @@ export const actions = {
     return true
   },
   toggleQuickCraft(id) {
-    if (typeof id !== 'string' || !Object.hasOwn(CRAFT_MAP, id) || !E.isCraftUnlocked(state, CRAFT_MAP[id])) return false
+    if (typeof id !== 'string' || !Object.hasOwn(CRAFT_MAP, id) || CRAFT_MAP[id].manualOnly || !E.isCraftUnlocked(state, CRAFT_MAP[id])) return false
     const ids = normalizeQuickCrafts(state.settings.quickCrafts)
     if (ids.includes(id)) actions.setSetting('quickCrafts', ids.filter(item => item !== id))
     else {
@@ -1051,6 +1073,12 @@ export const actions = {
     saveNow()
     return true
   },
+  setHuntResourceVisibility(id, visible) {
+    if (!HUNT_SIDEBAR_RESOURCES.includes(id) || typeof visible !== 'boolean') return false
+    state.ui.huntResourceVisibility[id] = visible
+    saveNow()
+    return true
+  },
   setTab(tab) {
     if (tab === 'memorial' && !(state.samsara.completions > 0)) return
     if (tab === 'debug') {
@@ -1097,15 +1125,19 @@ export const view = {
   researchedUpgrades: computed(() =>
     ALL_UPGRADES.filter((u) => state.upgrades[u.id]).map((u) => u.id),
   ),
-  /** 修真（解锁层）与技艺·法宝（数值层）各自的可参悟 / 已参悟 */
+  /** 修真（研究层）、技艺（一级应用）与法宝（二级应用）各自的可参悟 / 已参悟 */
   researchableCultivation: computed(() =>
     CULTIVATION.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
   ),
   researchableSkills: computed(() =>
     TECHNIQUES.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
   ),
+  researchableTreasures: computed(() =>
+    TREASURES.filter((u) => u.page !== 'faith' && !state.upgrades[u.id] && E.isUpgradeUnlocked(state, u)).map((u) => u.id),
+  ),
   researchedCultivation: computed(() => CULTIVATION.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
   researchedSkills: computed(() => TECHNIQUES.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
+  researchedTreasures: computed(() => TREASURES.filter((u) => state.upgrades[u.id]).map((u) => u.id)),
   unlockedAchievements: computed(() => ACHIEVEMENTS.filter((a) => state.achievements[a.id])),
   lockedAchievements: computed(() => ACHIEVEMENTS.filter((a) => !state.achievements[a.id])),
   achievementsCount: computed(() => Object.keys(state.achievements).length),

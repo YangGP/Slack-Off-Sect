@@ -19,13 +19,7 @@ const assigned = computed(() =>
 <template>
   <div class="box">
     <details class="fold" style="margin: 0">
-      <summary>
-        累计
-        <span class="hint">
-          挂机 {{ fmtTime(state.stats.playTime) }} · 灵气 {{ fmtAmount(state.stats.totalQi) }} · 飞升
-          {{ state.stats.ascensions }} 次
-        </span>
-      </summary>
+      <summary>累计统计与人员分布</summary>
 
       <div style="padding-top: 4px">
         <div class="kv">

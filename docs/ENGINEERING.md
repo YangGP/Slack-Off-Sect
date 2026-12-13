@@ -2,15 +2,15 @@
 
 功能模块由 `data/modules.js` 登记，`game/moduleRegistry.js` 接入初始化、存档与时间推进，`modules/uiRegistry.js` 接入界面。猎杀与外交始终启用，module／moduleAny 仅用于声明代码归属与共享依赖。旧档关闭标记不再生效；历史、名单与合法已付款任务继续保留，转世/飞升才重置本世切片。
 
-整理：2026-10-22，对照v0.424。游戏规则见 [DESIGN.md](DESIGN.md)，研究结构见 [CRAFT-PROGRESSION.md#研究与解锁](CRAFT-PROGRESSION.md#研究与解锁)，完整数值见 [TABLES.md](TABLES.md)。
+更新：2026-11-12，v0.425。架构见 [ARCHITECTURE](ARCHITECTURE.md)，游戏规则见 [DESIGN](DESIGN.md)，研究结构见 [CRAFT-PROGRESSION](CRAFT-PROGRESSION.md#研究与解锁)，完整参数见 [TABLES](TABLES.md)。
 
-个人天赋配置在 `data/talents.js`，40条词条按修炼、岗位、突破及两类猎杀专长互斥。`members[].talents`保存固定ID与Lv.1–Lv.3，`disciples.talentSeed`使用独立随机序列，`talentVersion:2`标记当前结构。旧档不补发、不自动升级，归一化保留合法身份与等级并清理异常；成功突破后先抽取新天赋、再按40%概率提升等级最低的原天赋。`cultivationRate`统一修炼天赋，`discipleBreakthroughPreview`统一个人百分点与每境10个百分点指导，真实成功后才抽取新天赋。岗位天赋只进入`discipleJobWeights`，口粮`discipleWeight`仍只含个人有效境界。管理页支持天赋与境界、灵根组合筛选，回归见`tools/talent-check.mjs`。完整规则见 [DISCIPLE-PROGRESSION.md#天赋](DISCIPLE-PROGRESSION.md#天赋)。手动培养见 `data/disciples.js` 的 `DISCIPLE_TRAINING`（传功）与 `DISCIPLE_AIDS`（个人护道），由研究节点 `mentorship` 解锁；传功开销按有效境界计入 `recompute` 的灵气出项、供给不足时整批暂停，个人护道在本次突破后清除，回归见 `tools/disciple-check.mjs`，规则见 [DISCIPLE-PROGRESSION.md](DISCIPLE-PROGRESSION.md) §2.1。
+个人天赋配置在 `data/talents.js`，40条词条按修炼、岗位、突破及两类猎杀专长互斥。`members[].talents`保存固定ID与Lv.1–Lv.3，`disciples.talentSeed`使用独立随机序列，`talentVersion:2`标记当前结构。旧档不补发、不自动升级，归一化保留合法身份与等级并清理异常；成功突破后先抽取新天赋、再按40%概率提升等级最低的原天赋。`cultivationRate`统一修炼天赋，`discipleBreakthroughPreview`统一个人百分点与每境10个百分点指导，真实成功后才抽取新天赋。岗位天赋只进入`discipleJobWeights`，口粮`discipleWeight`仍只含个人有效境界。管理页支持天赋与境界、灵根组合筛选，回归见`tools/talent-check.mjs`。完整规则见 [DISCIPLE-PROGRESSION.md#天赋](DISCIPLE-PROGRESSION.md#天赋)。手动培养见 `data/disciples.js` 的 `CULTIVATION_ITEMS` 与 `DISCIPLE_AIDS`。`discipleCultivationPreview` 和 `feedDisciples` 在 `systems/samsara.js` 共用服丹计划，预览不写状态，执行重新报价、按Decimal扣整份材料、仅按真实修为计贡献；研究 `mentorship` 开放三档丹药，旧单人 `useCultivationItem` 调用复用同一入口。传功的持续费用、倍率、个体开关与人数上限已移除，旧研究／特权ID保留，自动突破灵气底线仍沿用旧设置标识。个人护道在本次突破后清除；单项回归为 `discipleCultivationRegression`，规则见 [DISCIPLE-PROGRESSION.md](DISCIPLE-PROGRESSION.md) §2.1。
 
 提示组件：所有tooltip统一使用`HoverTip`，不再使用`RuleTip`或原生`title`提示。组件负责正文外壳和标题：简单规则用`label`自动生成可聚焦的点状下划线入口；按钮与表格保留默认触发插槽，用`title`或`#heading`提供标题、`description`提供说明、`#tip`提供明细。所有内容共用`tip-desc`、`tip-section`、`tip-row`（左标签／右数值）及`tip-note`／`tip-flavor`（分隔线后的淡色左对齐备注），不在业务组件重复创建`tip-body`或`tip-title`。默认宽360px，复杂明细可指定宽度，均受视口约束；支持悬停、键盘聚焦、Escape关闭及触发器滚轮阅读，下拉框操作期间暂停提示。重复说明与开发信息从默认界面移除；实时数值、操作条件、缺料原因、身死总风险和读档覆盖提醒保留，重修确认流程不变。
 
 所有原生下拉框统一由`StableSelect`渲染，覆盖弟子筛选／培养预算、炼制优先项／驱动／速限、猎杀间隔、外交和小界。组件比较值、选项和属性快照，相同内容不重写DOM；鼠标、触摸或键盘操作期间固定快照，确认、失焦或取消后同步最新状态。原生选择值按选项原类型回传，支持数字、字符串和空占位；失效选项不提交，动作拒绝后恢复真实值。弟子人数等实时统计留在栏外，炼制优先列表只依赖配方资格，不依赖库存和倒计时。tooltip继续在下拉操作期间暂停；不为修复下拉刷新暂停游戏主循环。
 
-建筑效果的资源条目由`describeEffects`和`describeJobEffects`携带`resource`标识，`BuildingButton`按`view.visibleResources`过滤每座效果；全局效果、职位开放和工位容量保留。过滤只影响展示，不改效果结算；合计仍按相同标签对应原始总效果。新增资源效果时沿用资源标识，避免按中文文案判断解锁。
+建筑效果的资源条目由`describeEffects`和`describeJobEffects`携带`resource`标识，`BuildingButton`按`view.visibleResources`过滤每座效果；全局效果、职位开放和加工冷却仍可展示。过滤只影响展示，不改效果结算；合计仍按相同标签对应原始总效果。新增资源效果时沿用资源标识，避免按中文文案判断解锁。
 
 `UpgradeTable`中已炼成法宝与可参悟技艺同用名称、花费、操作三列，等级和供能状态显示在名称旁；法宝不再重复出现在已参悟折叠里。tooltip当前效果按实际祭炼倍率与供能比例计算，下一等级预览按满供倍率计算，均使用`describeEffects`的结构化行，不拼成一段文案。`unlockRows`按每栋建筑、每个配方和每项参悟分行；列表摘要`unlockText`仍按分类合并。
 
@@ -28,7 +28,7 @@ tooltip条件使用独立`tip-section`和逐条`tip-condition`，正文左对齐
 
 推进模拟可用`npm run balance -- 72 0 12345`固定种子跑自然路线，或`npm run balance -- 72 0 12345 industry`隔离破境失败以验证产业链；后者不用于报告自然通关速度。`npm run check:industry`运行可控负荷对照，供料及大仓储为测试夹具，不是自然开局。
 
-动力与冷却：`processingPlan`统一计算基础工位、供能和冷却分配，`runIndustrialCraft`按下一次出货或动力耗尽时刻推进。动力连续扣费不写入`expense`，只写入自动加工流量显示，避免tick重复收费；常规维护费仍由供给计算及tick支付。动力保留量另加可开工配方的一份同种原料。偏极阵在维护供给迭代中按两侧剩余仓容与下游耗料取最低负荷。`processingModes`设置通过专用动作验证与归一化，保存偏好但研究门槛每世重判。
+动力与冷却由定时批次决定。到期时按固定批量档位报价，动力与同种原料合并检查库存和保护线。原料与动力的估算流量通过自动加工明细展示，实际消耗由加工动作扣款。偏极阵继续独立按两侧剩余仓容和下游用量确定负荷。
 
 ## 分层与数据流
 
@@ -68,10 +68,10 @@ tooltip条件使用独立`tip-section`和逐条`tip-condition`，正文左对齐
 - **材料只减实际可用量**：维护与加工共用同一份库存预算，任一资源不出现负数，也不超过仓储（扩仓下调后遗留的超额旧库存仍可消费、不能继续增加）。
 - **历法直接推进完整 dt**，不穷举节气；跨季节的长段按覆盖时长加权（完整年份用全年平均，不足一年的两端按完整的季节区间累加），避免等距采样总命中同一季节，也不逐年循环。
 - **凝灵诀按跨过的节气数批量估算**：份数由节气触发次数与「现有灵气 + 段内净产能支撑几次满仓凝液」共同封顶，实际扣料与出货仍走 `settleCraftCopies`，遵守解锁、总开关、保留量与库存目标。
-- **自动加工批量化**：非工业配方复用按节拍算出份数的批量路径；工业配方每段只做 `CONFIG.OFFLINE_INDUSTRY_ROUNDS`（2）轮「冻结工位分配 → 按剩余真实时间算出份数」，不按成品份数循环；多轮只是重分配**同一段**真实时间（每轮从剩余预算里取并扣掉实际用掉的时间），所以任一条线累计加工不超过「工位速度 × 段长」。原料与这一份自己的加工动力算作**同一份完整代价**，按配方固定顺序从同一份库存里贪心分配，并额外为留下的小数进度预留一份动力；动力另受「至少留住一批」的保留量约束。因此不会先发货后截零，自动保留量也不会被后置动力穿透；缺料与满仓时小数进度最多保留一份待完成量，恢复在线后不会倾泻整段欠账。
+- **自动加工批量化**：在线与短离线共用按到期时间排序的结算，长离线每段按配方合并已到期次数。材料、保留、仓容与动力预算在入库前一起校验。段内使用近似的料流、冷却分配及动力降档，保留下一批倒计时，跳过的时点不积攒欠账。
 - **灵能用闭式解**：段内按 `dE/dt = 产出 − 逸散` 的解析解结算（稳态 ≈ 产出 ÷ 逸散率）并受仓储限制，不先把整段产出入库再整体衰减。
 - **弟子与人口**：修炼、停留、调息按段累计；口粮按段内有效口粮与供给比例折算；断粮与拥挤流失按 `次数 × 概率` 一次估出人数（拥挤用一次抽签的批量期望），既不让长段只走一人，也不逐 25/60 秒抽签。
-- **猎杀走模块离线钩子**（`advanceOffline`）：正式加载／首次推进入口先重算有效仓容，由注册表 `prepareModules` 调用模块 `prepare`，按旧 v1/v2 快照结算一次并恢复岗位，再重算后开始任何生产；旧档关闭标记不再生效，normalize／rehydrate 不抽随机数、不发奖。周期推进按 `floor((elapsed + dt) / interval)` 计算次数，同时受实际信符与队伍资格封顶；队伍共用 `resolveHuntTeam`，所选加成弟子优先、普通弟子按期望贡献补足。批量奖励用当段成功率期望，小数直接入库，不逐次循环、不生成尾段任务或积压欠账。
+- **猎杀走模块离线钩子**（`advanceOffline`）：正式加载／首次推进入口先重算有效仓容，由注册表 `prepareModules` 调用模块 `prepare`，按旧 v1/v2 快照结算一次并恢复岗位，再重算后开始任何生产；旧档关闭标记不再生效，normalize／rehydrate 不抽随机数、不发奖。周期推进按 `floor((elapsed + dt) / interval)` 计算次数，同时受实际信符与队伍资格封顶；队伍共用 `resolveHuntTeam`，所选加成弟子优先、普通弟子按期望贡献补足。长离线沿用分段经济预算，在自动猎杀节拍上扣费、结算伤亡与掉落，并让恢复的弟子重新归队。小数直接入库，不生成尾段任务或积压欠账。
 
 近似带来的**收益差异是设计接受的**：长离线的结果可能与在线挂机、也可能与逐秒参考不同，离线报告因此标注「收益为估算」。不允许的只是负数与 NaN 库存、超仓储增收、加工欠账和与离线时长同阶的计算量。离线中间步骤不生成 tooltip 来源和解锁列表，结束时统一补齐。`tools/offline-check.mjs` 验证同输入可复现、分段数与库存边界；`tools/offline-async-check.mjs` 验证同步/异步一致、批次预算不影响结果与取消原子性；`tools/offline-benchmark.mjs` 可用真实导出存档或 `--fixture` 专项夹具测量耗时、最长连续计算段与分段/轮数，且不修改输入文件。
 
@@ -118,19 +118,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 
 页面访问沿用手动 `page_view`：关闭默认自动页面事件，仅在已授权、采集开启且标签就绪时，每次完整页面加载向目标ID发送一次。游戏切页、读档或同页关闭再开启采集不会重复记访问；加载中关闭采集不发，之后重新授权可发送本页尚未记录的首次访问。访问URL仅保留origin与pathname，不携带查询参数或hash。排查时先核对GA4网页数据流ID，再看实时报告与浏览器Network中的 `g/collect` 请求及其 `tid`／事件名；页面访问与 `bottleneck_sample`、`realm_reached` 等业务事件分开检查。采样每5分钟汇总，读档不补开局事件；常规报表存在处理延迟。标签就绪或请求发出均不能替代GA4后台收件确认，排查无需清除站点存档。
 
-`tools/offline-benchmark.mjs` 可在同一夹具上比较迁移前后的 8/24 小时耗时、最长连续计算段与分段数（见「分析工具及口径」）。2026-10 迁移到 Decimal 的实测（Windows / Node 24，同一 `--fixture`，各取 2~3 次的中位）：
-
-| 场景 | 迁移前 | 迁移后 | 说明 |
-| --- | --- | --- | --- |
-| 8 小时 async | 916 ms | 962 ms | +5%，在测量噪声内 |
-| 24 小时 async | 950 ms | 923 ms | −3%，在测量噪声内 |
-| 24 小时 sync（optimized） | 42 ms | 107 ms | 2.6×，纯 Decimal 运算开销 |
-| 最长连续计算段（8h / 24h） | 4.3 / 4.4 ms | 7.7 / 7.6 ms | 仍远低于 16 ms 帧预算 |
-| 段数 / 工业轮数 / 猎杀批次 | 64 / 64 / 64 | 64 / 64 / 64 | 有界路径的规模未变 |
-
-浏览器实际走的是异步路径（同步路径只在测试与基准里用），因此玩家可见的读档耗时基本不变。同步路径的 2.6× 已定位为 Decimal 运算本身：profile 里 `decimal.js` 与重算循环占自耗时的多数，热点中没有字符串解析、深拷贝或调试信息（静态数据的金额常量按效果对象缓存在 WeakMap 里，运行时快照用 `cloneRuntime`，比 `structuredClone` 更快）。若后续需要进一步压缩，方向是继续减少每次重算的 Decimal 运算次数，而不是降低精度。
-
-生产构建体积（同一构建配置）：项目从 498.0 kB（gzip 177.1 kB）增至 538.7 kB（gzip 194.9 kB），增量来自 decimal.js 与新数值层模块。
+`tools/offline-benchmark.mjs` 用同一夹具比较8／24小时的异步耗时、最长连续计算段和分段数。浏览器使用异步有界路径，性能判断须区分总耗时与主线程连续占用；同步路径用于测试与基准。优化优先减少重复的 Decimal 运算、重算和复制，不降低金额精度。具体耗时与构建体积随版本和环境测量，不以旧结果作为当前性能承诺。
 
 | 派生字段 | 含义 |
 | --- | --- |
@@ -141,24 +129,24 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 | globalMult、realmMult、karmaMult、ratio、jobRatio、bonus | 倍率与来源拆分 |
 | buildingSupply | 带维护费设施的运行比例 |
 | craftBonus、craftBonusByResource、craftSpeed | 制作收益及自动节拍 |
-| industrial、processingCapacity、craftSpeedByRecipe、craftCostReduction | 金丹工业模式、设备容量、加工效率与节料 |
+| industrial、processingCoolingCapacity、craftSpeedByRecipe、craftCostReduction | 金丹专业效率门槛、加工冷却、加工效率与节料 |
 | disasterGuard、disasterGuardByResource | 通用与指定资源防灾 |
 | autoCraftUnlocked、autoCondenseUnlocked、craftTargetsUnlocked、daoAutomation | 自动加工、凝石、库存目标与道果统筹 |
 
-口粮和维护按expense结算，自动加工逐份扣料。展示收支统一调用resourceFlow计入当前自动耗料，不能将它重复并入expense。来源明细相加应与对应速率一致。
+口粮和维护按expense结算，自动加工逐批扣料。展示收支统一调用resourceFlow计入当前自动耗料，不能将它重复并入expense。来源明细相加应与对应速率一致。
 
-工业工位与配方映射在data/industry.js维护。processingPlan只读取状态，按可运行配方及分配权重分配设备容量；runIndustrialCraft推进至下一份完成时刻后重分配。craftCost是所有实际制作支付及展示费用的统一入口。craftTimers.t在工业模式记录基础加工秒数；industryVersion=1避免旧高速计时重复迁移。settings.craftWeights随偏好保留，normalizeState过滤未知配方、非整数及范围外权重。
+工位与配方映射由 `data/industry.js` 维护。`timedCraftQuote` 在实际扣款与预览中复用。新存档用 `craftTimers[id].wait` 记录到下一批的剩余秒数，`batchCraftVersion` 使旧完成比例、速限、权重与驱动设置只清理一次。
 
 ## 后续内容重构的旧档策略
 
-2026-10-25用户确认：后续小界、建筑、工艺及法宝重构采用**资产与库存数字保留，变更内容直接清理，由玩家手动重建**的简化策略。此政策已用于本轮专业应用、灵能阶段、小界与永久商店；不追溯改写前文的历史迁移记录。旧forgeApp／steelBatching／energyDrive经新目录过滤直接清理，新ID不继承旧购买，阶段及新永久等级正常保存。
+内容重构采用资产与合法库存数字保留、变更内容清理、玩家手动重建的策略。旧forgeApp／steelBatching／energyDrive按目录清理，新ID不继承旧购买；新阶段及永久等级正常保存。既有格式迁移与内容删并分别处理，均须保持幂等。
 
 兼容验收只要求游戏运行正确：旧档能加载、保存并继续操作；删除内容不造成报错、悬空引用、非法数值、重复扣费／发奖或永久卡死；重复读档不清空已经重建的新内容。需要手动补建、产能下降、旧效果消失或回本变化属于接受的改版结果，不再为保持旧体验添加补偿与等价迁移。此标准不取消永久资产和库存数字保留要求，也不把真正的运行缺陷当作玩家应自行解决的问题。
 
 | 对象 | 处理规则 |
 | --- | --- |
 | 永久资产 | 仙缘、道果、道心等余额，以及永久修持等级、永久资格、成就、名录和累计记录直接保留，不重算历史投入、不发补偿 |
-| 已有资源库存 | 本轮保留资源ID及其合法库存数字，含小数，不折算、不按新产能重估、不因删除建筑清空库存；不为本轮兼容另做资源改名／合并 |
+| 已有资源库存 | 保留资源ID及其合法库存数字，含小数，不折算、不按新产能重估、不因删除建筑清空库存 |
 | 仓容降低后的超额库存 | 保留现有数字，允许消费；超额期间不继续增长，不强制裁至新上限 |
 | 未受影响的建筑、研究、技艺、法宝 | 同ID记录直接保留，效果按新规则重算；仅分类移动或普通数值调整不视为新内容，不保证保持旧产能／旧回本 |
 | 删除内容 | 直接删除旧ID的数量、已学状态、祭炼等级及运行设置，不保留隐形效果，不退款、不换算成其他建筑或工艺 |
@@ -170,7 +158,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 
 加载先按新目录清理变更内容与悬空引用，再重算效果和容量、处理离线；不先按已删除设施结算离线收益。正常的合法性与金额校验继续复用现有机制。不新增旧权益台账、分部件投资记录、历史价格重算、比例容量补偿或部分完成补购分支。删改若使生产、仓容或前置不足，玩家使用保留库存按新规则补建；新局仍须具有合法的基础启动路径。
 
-这次只简化版本更新的旧档处理，不改变主动转世、飞升、身死的正常重置范围。实施时仅需针对永久资产与库存保留、变更ID清除、新内容需手动取得、超额库存及重复读档做必要局部检查，不扩展历史数值等价测试矩阵。
+此策略只规定内容更新的旧档处理，不改变主动转世、飞升、身死的正常重置范围。实施时仅需针对永久资产与库存保留、变更ID清除、新内容需手动取得、超额库存及重复读档做必要局部检查，不扩展历史数值等价测试矩阵。
 
 ## 展示与交互
 
@@ -180,7 +168,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 - 顶栏显示弟子、宜居度点数、灵气收支和全局倍率；宜居度不是百分比。
 - HoverTip统一悬停展示；内容按标题、描述、价格、效果、维护等分节，一种资源一行。按实际视口限制尺寸和位置，长内容可滚动。
 - 价格由pricing.costLabel统一格式化：足够时只列需求，不足时列现有、需要和等待时间。买不起或条件未达时禁用，购买项悬停高亮左栏材料。
-经济显示统一使用 fmtCost／fmtStock／fmtAmount，均保留小数；fmtInt 仅用于人数与次数。小数过小时使用科学计数法，显示精度不改变实际结算。
+经济显示统一使用 fmtCost／fmtStock／fmtAmount，固定显示两位小数；fmtInt 用于人数与次数。极小非零量使用尾数保留两位小数的科学计数法。实际结算使用 Decimal 的 40 位有效数字。
 - 带维护费建筑才可停用；仓储和人口效果按已建数量保留，运行效果按有效供给计算。
 - 完整炼制和左栏快捷共用CraftPanel，自动选择、库存与制作动作同步；快捷数量不限，偏好随存档及重置保留。
 - 存档通过下载和选择本地文件导入。危险操作按现有交互确认，普通操作写纪事与状态提示。
@@ -228,8 +216,6 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 | npm run audit:breakthrough -- power 12345 72 | 主动投资各阶段粒子设施、逐秒生产及真实扣料；仅突破结果强制成功，记录首次建造与首次产出，不代表自然平均通关时间 |
 | npm run balance:events -- 24 0 | 小时数、仙缘；无事件及固定种子对照 |
 | npm run balance:visits -- 24 | 持续操作、15分钟／1小时／每天三次上线 |
-
-资源审计旧脚本（`resource-audit`／`pacing-audit`／`power-audit`／`balance-review`）已移除；对应结论保留在历史测量文档中，不再作为现行命令。
 
 累计持续产能按速率积分，包含满仓被截断的部分，排除制作、点击和事件入库；制作产量另列实际小数入库。独立加工产能是单条配方供料上界，不能视为共享材料下所有配方的并发收入。参照玩家用于比较与找瓶颈，结果不代表真人最优路线。
 

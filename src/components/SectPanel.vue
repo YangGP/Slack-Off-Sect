@@ -4,22 +4,23 @@
  *
  * 吸取天地灵气是开局的手动来源，原料由弟子采集。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { state, derived, view, actions } from '@/game/store'
 import { BUILDINGS, BUILDING_GROUPS, BUILDING_DISPLAY_ORDER, BUILDING_MAP } from '@/data/buildings'
 import {
   isBuildingUnlocked,
   canAfford,
   buildingCost,
+  buildingMeta,
   countOf,
   clickGain,
   craftYield,
   maxCraftable,
 } from '@/game/engine'
 import { CRAFT_MAP } from '@/data/crafts'
-import { CONFIG } from '@/data/config'
 import { fmt } from '@/game/format'
 import { MONEY_INFINITY, ZERO } from '@/game/decimal'
+import StableSelect from './StableSelect.vue'
 import BuildingButton from './BuildingButton.vue'
 import HoverTip from './HoverTip.vue'
 
@@ -47,12 +48,13 @@ const FILTERS = [
   { id: 'toggle', name: '可切换' },
 ]
 
+const search = ref('')
 const groups = view.buildingsByGroup
 const filter = computed(() => state.ui.sectFilter || 'all')
 const buildingOrder = new Map(BUILDING_DISPLAY_ORDER.map((id, index) => [id, index]))
 
 /** 核心按钮只在「全部 / 可建造」里出现 */
-const showCore = computed(() => filter.value === 'all' || filter.value === 'affordable')
+const showCore = computed(() => !search.value && (filter.value === 'all' || filter.value === 'affordable'))
 
 const gain = computed(() => clickGain(state, derived))
 /** 聚灵阵对点击的加成说明：每座按其每秒基础产出叠加，数值与建筑数据同源 */
@@ -66,9 +68,15 @@ const unlocked = computed(() => BUILDINGS.filter((b) => isBuildingUnlocked(state
 const list = computed(() => {
   const f = filter.value
   let items = unlocked.value
+  if (search.value) items = items.filter(b => buildingMeta(state, b.id).name.includes(search.value))
   if (f === 'affordable') {
     items = items.filter((b) => canAfford(state, buildingCost(state, b.id, 1)))
-  } else if (f === 'owned' || f === 'toggle') {
+  } else if (f === 'toggle') {
+    items = items.filter(b => {
+      const meta = buildingMeta(state, b.id)
+      return countOf(state, b.id) > 0 && (meta.upkeep || meta.upkeepQi != null || meta.upkeepEnergy != null)
+    })
+  } else if (f === 'owned') {
     items = items.filter((b) => countOf(state, b.id) > 0)
   } else if (f !== 'all') {
     items = items.filter((b) => b.group === f)
@@ -77,28 +85,42 @@ const list = computed(() => {
   return [...items].sort((a, b) => (buildingOrder.get(a.id) ?? Infinity) - (buildingOrder.get(b.id) ?? Infinity))
 })
 
-const tabs = computed(() => [
-  ...FILTERS,
-  ...BUILDING_GROUPS.filter((g) => groups.value[g.id]?.length).map((g) => ({ id: g.id, name: g.name })),
+const categories = computed(() => [
+  { value: 'all', label: '全部类别' },
+  ...BUILDING_GROUPS.filter(g => groups.value[g.id]?.length).map(g => ({ value: g.id, label: g.name })),
 ])
+const compactOptions = computed(() => [
+  ...FILTERS.map(t => ({ value: t.id, label: t.name })),
+  ...categories.value.slice(1),
+])
+function resetFilters() {
+  search.value = ''
+  state.ui.sectFilter = 'all'
+}
 </script>
 
 <template>
-  <div class="filters">
-    <template v-for="(t, i) in tabs" :key="t.id">
-      <span v-if="i" class="divider">·</span>
-      <button class="filter" :class="{ on: filter === t.id }" @click="state.ui.sectFilter = t.id">
-        {{ t.name }}
-      </button>
-    </template>
+  <div class="mobile-stock small">
+    <span>灵气 <b>{{ fmt(state.resources.qi) }}</b></span>
+    <span>灵木 <b>{{ fmt(grow.have) }}</b></span>
+  </div>
+  <div class="filters building-filters" aria-label="建筑筛选">
+    <StableSelect class="compact-filter" label="筛选建筑" :options="compactOptions" :model-value="filter"
+      @update:model-value="state.ui.sectFilter = $event" />
+    <button v-for="t in FILTERS" :key="t.id" class="filter" :class="{ on: filter === t.id }"
+      :aria-pressed="filter === t.id" @click="state.ui.sectFilter = t.id">{{ t.name }}</button>
+    <StableSelect v-if="categories.length > 1" label="按建筑类别筛选" :options="categories"
+      :model-value="FILTERS.some(f => f.id === filter) ? 'all' : filter" @update:model-value="state.ui.sectFilter = $event" />
+    <input v-if="unlocked.length > 5 || search" v-model.trim="search" type="search" class="panel-search"
+      aria-label="搜索建筑" placeholder="搜索建筑" @keydown.esc="search = ''">
   </div>
 
   <div class="build-grid">
     <!-- 核心按钮 1：吸取天地灵气，放在建筑列表最前面 -->
     <div v-if="showCore" class="build-item">
       <HoverTip :width="300">
-        <button class="build-btn" :class="{ poor: !showCore }" @click="actions.drawQi()">
-          吸取天地灵气
+        <button class="build-btn gather" @click="actions.drawQi()">
+          吸取天地灵气 <span class="build-note">每次 +{{ fmt(gain) }} 灵气</span>
         </button>
         <template #heading>吸取天地灵气</template>
         <template #tip>
@@ -133,6 +155,7 @@ const tabs = computed(() => [
           @click="actions.craft('growWood')"
         >
           催生灵木
+          <span class="build-note">{{ grow.have.gte(grow.max) ? '灵木已满仓' : fmt(grow.meta.cost.qi) + ' 灵气 → ' + fmt(grow.yield) + ' 灵木' }}</span>
         </button>
         <template #heading>催生灵木</template>
         <template #tip>
@@ -158,7 +181,10 @@ const tabs = computed(() => [
     <BuildingButton v-for="meta in list" :key="meta.id" :meta="meta" />
   </div>
 
+  <p v-if="showCore && !state.buildings.spiritField?.count && !state.buildings.hut?.count" class="small dim">
+    先吸取灵气，建聚灵阵自动产气。再催生灵木，建茅屋接纳弟子。
+  </p>
   <div v-if="!list.length && !showCore" class="empty">
-    这里暂时没有可造的东西 —— 换个筛选，或者先去左栏攒点资源。
+    没有符合条件的建筑。<button class="text-action" @click="resetFilters">查看全部</button>
   </div>
 </template>

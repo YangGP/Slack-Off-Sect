@@ -151,7 +151,7 @@ const CORE_RESOURCES = [
     color: '#b9c7e8',
     baseMax: 20,
     storageWeight: 0.05,
-    desc: '石材上以灵纸起稿、再刻入导灵纹的营造构件。高塔与奇观的砌体用它承托阵纹。',
+    desc: '用符箓在石材上印入导灵纹的营造构件。高塔与奇观的砌体用它承托阵纹。',
   },
   {
     id: 'spiritMortar',
@@ -214,7 +214,7 @@ const CORE_RESOURCES = [
     color: '#ffb46b',
     baseMax: 50,
     storageWeight: 0.1,
-    desc: '服之安神定气，助弟子破境。',
+    desc: '服之安神定气，助弟子破境；参悟丹道育养后可直接服用补入修为。',
   },
   {
     // 二级丹：补 pill 与 nineTurnPill 之间的断层（见 docs/CRAFT-PROGRESSION.md#材料研究与兼容）。
@@ -234,7 +234,7 @@ const CORE_RESOURCES = [
     color: '#ffb347',
     baseMax: 10,
     storageWeight: 0.01,
-    desc: '九转九炼，一炉只出数枚，是压箱底的救命物。',
+    desc: '九转九炼，一炉只出数枚，可作高阶破境材料，也可直接服用补入大量修为。',
   },
   {
     id: 'talisman',
@@ -431,7 +431,7 @@ export const RESOURCE_GROUPS = [
   { id: 'basic', name: '基础资源', resources: ['wood', 'rock', 'ore', 'herb', 'stone'] },
   { id: 'materials', name: '加工材料', resources: ['plank', 'cutStone', 'paper', 'steel', 'arrayBase', 'runeStone', 'spiritMortar', 'ironMortar', 'mithril', 'arcaneGold', 'crystalSilver', 'spiritLiquid', 'crystal', 'immortalHerb'] },
   { id: 'crafted', name: '丹符器物', resources: ['pill', 'condensePill', 'nineTurnPill', 'talisman', 'spiritTalisman', 'artifact', 'spiritArtifact', 'spiritTreasure'] },
-  { id: 'hunting', name: '猎杀物资', resources: ['beastHide', 'beastBone', 'innerCore', 'spiritCore', 'spiritFur', 'healingHerb', 'huntSupply'] },
+  { id: 'hunting', name: '猎杀物资', resources: ['beastHide', 'beastBone', 'spiritFur', 'innerCore', 'spiritCore', 'beastEssencePill', 'spiritMarrowPill', 'healingHerb', 'huntSupply', 'huntRecovery', 'huntCharm'] },
   { id: 'worlds', name: '世界仙材', resources: ['heavenBrick', 'worldBeam', 'worldCore', 'clearMarrow', 'worldSand'] },
   { id: 'energy', name: '灵子与灵能', resources: ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'immortalForce', 'ascensionSeal'] },
 ]

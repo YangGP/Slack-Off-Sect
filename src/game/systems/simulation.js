@@ -11,7 +11,7 @@ import { CONFIG } from '@/data/config'
 import { JOBS } from '@/data/jobs'
 import { BUILDINGS } from '@/data/buildings'
 import { ALL_UPGRADES } from '@/data/upgrades'
-import { runAutoCraft, runAutoCondense, runAutoCraftTimers, runIndustrialCraftBatch, runAutoCondenseBatch } from './crafting'
+import { runAutoCraft, runAutoCondense, runAutoCondenseBatch } from './crafting'
 import { CALENDAR } from '@/data/calendar'
 import { recruitArrivals, autoAssignTalentJobs, discipleBreakthroughPreview } from './disciples'
 import { isLongOffline, offlineSegments, offlineSegmentCount, averageSeasonRatio, BUFF_BOUNDARY_EPS_MS } from './offlinePlan'
@@ -250,7 +250,7 @@ export function tickStep(state, derived, dt, opts, reuseEconomy = false) {
     recompute(state, derived)
   }
 
-  // 5) 自动制作：勾了「自动」的配方每 time 秒一份，离线也照做（挂着就一直做）
+  // 5) 自动制作：配方到点批量扣料、出货。
   //    材料消耗可能使维护设施断供，收徒和事件结算前必须刷新宜居度与灾害防护。
   if (runAutoCraft(state, derived, cap) && (!reuseEconomy || !canReuseEconomy(state, derived, cap))) {
     recompute(state, derived, cap)
@@ -472,6 +472,8 @@ function approximateSegment(state, derived, segment, opts) {
     autoAssignTalentJobs(state)
     recompute(state, derived, dt)
 
+    const huntInjuries = state.hunting?.settings.autoRepeat
+      ? new Map(state.disciples.members.filter(member => member.injury > 0).map(member => [member.id, member.injury])) : null
     // 3) 按修满和调息边界推进培养；已开启自动突破遵守同一支付限制。
     advanceDiscipleGrowth(state, derived, dt)
     if (settleExpiredThreat(state, derived)) recompute(state, derived, dt)
@@ -547,8 +549,8 @@ function approximateSegment(state, derived, segment, opts) {
     trackPeak(state)
     if (advanceWorlds(state, derived, dt)) recompute(state, derived, dt)
 
-    // 7) 可选模块的离线快进（猎杀按可完成趟数批量估算；无该钩子的模块不推进）。
-    if (runModuleOfflineTicks(state, derived, dt, { startAt: startMs, endAt: opts.endAt, stats })) {
+    // 7) 可选模块的离线快进（猎杀按自动周期推进伤病与出征；无该钩子的模块不推进）。
+    if (runModuleOfflineTicks(state, derived, dt, { startAt: startMs, endAt: opts.endAt, stats, huntInjuries })) {
       recompute(state, derived, dt)
     }
 
@@ -592,10 +594,8 @@ function approximateSegment(state, derived, segment, opts) {
       recompute(state, derived, dt)
     }
 
-    // 10) 自动制作：非工业配方按节拍批量出货，工业配方走有界批量路径（不按成品份数循环）。
-    const crafted = runAutoCraftTimers(state, derived, dt)
-    const processed = derived.industrial ? runIndustrialCraftBatch(state, derived, dt, stats) : false
-    if (crafted || processed) recompute(state, derived, dt)
+    // 10) 自动制作：按段计算到期批次数，一次扣料和入库。
+    if (runAutoCraft(state, derived, dt, { aggregate: true, stats })) recompute(state, derived, dt)
     if (endWorldSegment(state, derived)) recompute(state, derived, dt)
 
     // 11) 历法直接推进完整 dt（不穷举节气），凝灵诀按跨过的节气数批量估算。

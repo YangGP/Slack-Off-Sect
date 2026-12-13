@@ -1,9 +1,8 @@
 import { withResourceAction, setResourceValue } from '../resourceObservation'
 import { isEventInRealm, EVENTS, EVENT_MAP, getEventLevel } from '@/data/events'
 import { gameNow, gameRandom, notifyGameEvent } from '../context'
-import { CRAFTS, craftTime, craftCost } from '@/data/crafts'
+import { CRAFTS, autoCraftTime, craftCost } from '@/data/crafts'
 import { isCraftUnlocked, canAfford, clamp, addResource, pushLog } from './core'
-import { RECIPE_STATIONS } from '@/data/industry'
 import { craftYield } from './craftingRules'
 import { RESOURCE_MAP } from '@/data/resources'
 import { MONEY_INFINITY, ZERO, money, moneyAvailable, moneyClamp, moneyGt, moneyMax, moneyMin, moneyToNumber } from '../decimal'
@@ -54,9 +53,7 @@ export function eventResourceRate(state, derived, res, path = new Set()) {
   let best = direct
   for (const recipe of CRAFTS) {
     if (recipe.out !== res || !isCraftUnlocked(state, recipe)) continue
-    let batches = 1 / craftTime(recipe, derived)
-    const station = derived.industrial && RECIPE_STATIONS[recipe.id]
-    if (station) batches *= Math.min(1, derived.processingCapacity[station] || 0) * (1 + (derived.craftSpeedByRecipe[recipe.id] || 0))
+    let batches = 1 / autoCraftTime(recipe, derived)
     for (const [input, amount] of Object.entries(craftCost(derived, recipe))) {
       // 上游每秒能供几份 = 上游速率 ÷ 每份用料；份数是 Number 计数域。
       batches = Math.min(batches, moneyToNumber(eventResourceRate(state, derived, input, next).div(amount)))

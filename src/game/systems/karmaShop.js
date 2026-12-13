@@ -1,5 +1,5 @@
 import { ZERO, money, moneyMax } from '../decimal'
-import { KARMA_PERKS, KARMA_PERK_MAP, createKarmaProgression } from '@/data/karmaShop'
+import { KARMA_PERKS, KARMA_PERK_MAP, REBUILD_PERK_ID, createKarmaProgression } from '@/data/karmaShop'
 import { REALMS } from '@/data/realms'
 import { setResourceValue, withResourceAction } from '../resourceObservation'
 
@@ -35,6 +35,10 @@ export function rebirthCount(state) {
 
 export function perkLevel(state, id) {
   return karmaSlice(state).levels?.[id] | 0
+}
+
+export function rebuildUnlocked(state) {
+  return perkLevel(state, REBUILD_PERK_ID) > 0
 }
 
 /**
@@ -98,7 +102,7 @@ export function karmaShopBonuses(state) {
     deathKeepBonus: 0,
     researchInsightDiscount: 0,
     buildingPriceReduction: 0,
-    stationCapacityRatio: 0,
+    stationFuelDiscount: 0,
     productionEnergyDiscount: 0,
     worldBuildingDiscount: 0,
     refineInsightDiscount: 0,

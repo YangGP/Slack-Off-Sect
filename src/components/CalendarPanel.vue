@@ -36,23 +36,16 @@ const timeHint = computed(() => {
 </script>
 
 <template>
-  <div class="box" v-if="cal">
+  <div class="box calendar" v-if="cal">
     <div class="box-head">
-      <HoverTip label="历法"><template #tip><p>{{ timeHint }}</p><p>{{ cal.seasonDesc }}</p></template></HoverTip>
+      <HoverTip label="历法"><template #tip>
+        <p>{{ timeHint }}</p><p>{{ cal.seasonDesc }}</p>
+        <p>本节气第 {{ Math.floor(cal.dayInTerm) + 1 }} 天，本季还剩 {{ Math.floor(cal.daysLeftInSeason) }} 天（约 {{ fmtTime(cal.secondsLeftInSeason) }}）。</p>
+      </template></HoverTip>
+      <span class="cal-date">第 {{ cal.year }} 年 · {{ cal.seasonName }} · 第 {{ cal.day }} 天</span>
     </div>
-    <div class="cal-date">
-      第 {{ cal.year }} 年 · {{ cal.seasonName }} · 第 {{ cal.day }} 天
-    </div>
-    <div class="small dim">
-      {{ cal.termName }}（本节气第 {{ Math.floor(cal.dayInTerm) + 1 }} 天）
-      —— {{ fmtTime(cal.secondsLeftInTerm) }}后转 {{ nextTerm }}
-    </div>
-    <div class="small dim">
-      本季还剩 {{ Math.floor(cal.daysLeftInSeason) }} 天（约 {{ fmtTime(cal.secondsLeftInSeason) }}）
-    </div>
-
-    <div class="box-head" style="padding-top: 6px">{{ cal.seasonName }}季影响</div>
-    <div v-if="effects.length" class="cal-effects">
+    <div class="small dim">{{ cal.termName }} · {{ fmtTime(cal.secondsLeftInTerm) }}后转{{ nextTerm }}</div>
+    <div v-if="effects.length" class="cal-effects" :aria-label="cal.seasonName + '季影响'">
       <span v-for="e in effects" :key="e.name" class="cal-effect" :class="{ bad: !e.good }">
         {{ e.name }} {{ e.text }}
       </span>

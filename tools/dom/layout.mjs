@@ -8,7 +8,7 @@ export async function checkLayout(context) {
   ok(
     '标签行之上没有别的板块（通栏已移除）',
     [...doc.querySelector('.wrap').children].map((c) => c.className).join('|') ===
-      'title-line|update-notice|stat-line|status-line|tabs|cols',
+      'title-line|stat-line|status-line|tabs|cols',
     [...doc.querySelector('.wrap').children].map((c) => c.className).join('|'),
   )
   ok(
@@ -136,7 +136,7 @@ export async function checkLayout(context) {
       hutItem?.querySelector('.tip-trigger')?.dispatchEvent(new window.MouseEvent('mouseenter'))
       await new Promise((r) => setTimeout(r, 320))
       const priceTip = doc.querySelector('.tip')?.textContent.replace(/\s+/g, ' ').trim() || ''
-      const priceSection = priceTip.slice(priceTip.indexOf('价格'), priceTip.indexOf('效果'))
+      const priceSection = doc.querySelector('.tip .tip-price')?.textContent.replace(/\s+/g, ' ').trim() || ''
       ok(
         '建筑提示保留实际小数价格',
         priceSection.length > 0 && /灵气\s*558\.58/.test(priceSection) && /灵木\s*223\.43/.test(priceSection),
@@ -156,7 +156,7 @@ export async function checkLayout(context) {
     [...doc.querySelectorAll('.panel .build-grid .build-btn')]
       .slice(0, 1)
       .map((b) => b.textContent.trim())
-      .join('/') === '吸取天地灵气',
+      .join('/').startsWith('吸取天地灵气'),
     [...doc.querySelectorAll('.panel .build-grid .build-btn')]
       .slice(0, 3)
       .map((b) => b.textContent.trim())
@@ -269,11 +269,8 @@ export async function checkLayout(context) {
     await new Promise((r) => setTimeout(r, 60))
   }
   {
-     const coreNames = ['吸取天地灵气', '催生灵木']
     const names = () =>
-      [...doc.querySelectorAll('.panel .build-btn')]
-        .map((b) => b.textContent.trim().replace(/\s*\(\d+\)$/, ''))
-        .filter((n) => !coreNames.includes(n))
+      [...doc.querySelectorAll('.panel .build-name')].map(el => el.textContent.trim())
     const before = names()
     const qtBefore = state.resources.qi
     state.resources.qi = engine.money(9999999)
@@ -301,7 +298,7 @@ export async function checkLayout(context) {
     await new Promise((r) => setTimeout(r, 60))
     // 挑一个买不起的建筑（它的价格里一定有不足的资源）
     const poorItem = [...doc.querySelectorAll('.panel .build-item')].find((i) =>
-      i.querySelector('.build-btn.poor') && !['吸取天地灵气', '拾取石材', '点石成灵'].includes(i.querySelector('.build-btn').textContent.trim()),
+      i.querySelector('.build-btn.poor .build-name'),
     )
     const btnTipTrigger = poorItem?.querySelector('.tip-trigger')
     btnTipTrigger?.dispatchEvent(new window.MouseEvent('mouseenter'))
@@ -309,7 +306,7 @@ export async function checkLayout(context) {
     const btip = doc.querySelector('.tip')
     const btxt = btip?.textContent || ''
     ok('建筑悬停弹出提示', !!btip)
-    ok('提示里有「价格」与「效果」分节', btxt.includes('价格') && btxt.includes('效果'))
+    ok('提示里有「所需费用」与「效果」分节', !!btip?.querySelector('.tip-price[aria-label="所需费用"]') && btxt.includes('效果'))
     ok('建筑提示移除最多可建', !btxt.includes('最多可建'))
     ok('提示里有风味小字', !!btip?.querySelector('.tip-flavor'), btip?.querySelector('.tip-flavor')?.textContent || '')
     ok(
@@ -369,8 +366,9 @@ export async function checkLayout(context) {
     await new Promise((r) => setTimeout(r, 50))
     ok('移开后 tooltip 消失', !doc.querySelector('.tip'))
   }
-  ok('标签页包含独立炼制页且保持纯文字形式', doc.querySelectorAll('.tabs .tab').length === 10 && [...doc.querySelectorAll('.tabs .tab')].some(el => el.textContent.trim() === '炼制'))
-  ok('外交模块贡献独立标签', [...doc.querySelectorAll('.tabs .tab')].some(el => el.textContent.trim() === '外交'))
+  const tabs = [...doc.querySelectorAll('.tabs .tab')]
+  ok('标签页包含独立炼制页且保持纯文字形式', tabs.some(el => el.textContent.trim() === '炼制') && tabs.every(el => !el.querySelector('svg, img')))
+  ok('外交标签按实际往来资格显示', tabs.some(el => el.textContent.trim() === '外交') === engine.isDiplomacyUnlocked(state))
   ok(
     '没有旧的卡片 / 斑马纹 / 进度条 / 气泡元素',
     doc.querySelectorAll('.card, .bcard, .progress, .toast, .box-head .hint.badge').length === 0,

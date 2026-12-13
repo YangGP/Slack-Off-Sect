@@ -43,11 +43,6 @@ function trim(text) {
   return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text
 }
 
-/** 定点显示省略全零小数尾：'12.00' → '12'，'12.50' 保留 —— 舍入后为整数时不写 .00。 */
-function dropWholeZeros(text) {
-  return text.replace(/\.0+$/, '')
-}
-
 /** 正数的大数缩写；四舍五入进位后切换单位，避免出现 1000k。 */
 function compact(n, digits = 2, fixed = false) {
   if (n.gte(1e12)) return n.toExponential(digits)
@@ -59,39 +54,24 @@ function compact(n, digits = 2, fixed = false) {
     if (index === UNITS.length) return n.toExponential(digits)
     scaled = n.div(UNITS[index].v).toDecimalPlaces(digits)
   }
-  return (fixed ? dropWholeZeros(scaled.toFixed(digits)) : trim(scaled.toFixed(digits))) + UNITS[index].s
-}
-
-/** 通用量值统一固定两位小数（整数省略 .00）；两位内显示为 0 的极小非零量以 ≈0 保留非零提示。 */
-function magnitude(n, digits = 2) {
-  if (n.isZero()) return '0'
-  if (n.lt(1)) return n.lt(0.005) ? '≈0' : dropWholeZeros(n.toFixed(2))
-  if (n.lt(1000)) return dropWholeZeros(n.toFixed(2))
-  return compact(n, digits, true)
+  const text = scaled.toFixed(digits)
+  return (fixed ? text : trim(text)) + UNITS[index].s
 }
 
 /** 通用数量格式化，例如 12345 -> 12.35k */
-export function fmt(value, digits = 2) {
-  const inf = infiniteText(value)
-  if (inf) return inf
-  const amount = amountOf(value)
-  if (!amount) return '0'
-  const out = magnitude(amount.abs(), digits)
-  return amount.isNegative() ? '-' + out : out
+export function fmt(value) {
+  return fmtAmount(value)
 }
 
-/**
- * 固定两位小数（资源栏的「当前数值」用）。
- * 非整数保留两位：12.5 → 12.50；舍入后为整数省略 .00：12 → 12。
- */
+/** 固定小数位数，默认两位。极小非零量保留科学计数法。 */
 export function fmtFixed(value, digits = 2) {
   const inf = infiniteText(value)
   if (inf) return inf
-  const amount = amountOf(value)
-  if (!amount) return dropWholeZeros((0).toFixed(digits))
+  const amount = amountOf(value) ?? ZERO
   const n = amount.abs()
-  const out = n.lt(1e3) ? dropWholeZeros(n.toFixed(digits)) : compact(n, digits, true)
-  return amount.isNegative() ? '-' + out : out
+  const out = digits === 2 && !n.isZero() && n.lt('0.005') ? n.toExponential(digits)
+    : n.lt(1000) ? n.toFixed(digits) : compact(n, digits, true)
+  return amount.isNegative() && !amount.isZero() ? '-' + out : out
 }
 
 /**
@@ -119,37 +99,24 @@ export function fmtInt(value) {
   return intCore(integerOf(value, amount => amount.round()))
 }
 
-/** 经济数值统一固定两位小数（整数省略 .00）；两位内显示为 0 的极小非零量用科学计数法，避免显示为零。 */
-function economicText(value) {
-  const inf = infiniteText(value)
-  if (inf) return inf
-  const amount = amountOf(value)
-  if (!amount || amount.isZero()) return '0'
-  const n = amount.abs()
-  const out = n.lt(0.005) ? n.toExponential(2)
-    : n.lt(1000) ? dropWholeZeros(n.toFixed(2)) : compact(n, 2, true)
-  return (amount.isNegative() ? '-' : '') + out
-}
-
 /** 库存按实际金额显示，不向下取整。 */
 export function fmtStock(value) {
-  return economicText(value)
+  return fmtFixed(value)
 }
 
 /** 费用与上限按实际金额显示，不向上取整。 */
 export function fmtCost(value) {
-  return economicText(value)
+  return fmtFixed(value)
 }
 
 /** 累计量与事件增减保留小数。 */
 export function fmtAmount(value) {
-  return economicText(value)
+  return fmtFixed(value)
 }
 
 /** 资源栏统一显示小数，极小库存仍显示非零值。 */
 export function fmtResource(resId, value) {
-  const amount = amountOf(value)
-  return amount && !amount.isZero() && amount.abs().lt('0.01') ? economicText(value) : fmtFixed(value)
+  return fmtFixed(value)
 }
 
 /** 每秒速率，带正负号（统一用「/秒」，与效果文案一致） */
@@ -157,9 +124,8 @@ export function fmtRate(value) {
   const inf = infiniteText(value)
   if (inf) return (inf === '-∞' ? '-' : '+') + '∞/秒'
   const amount = amountOf(value)
-  if (!amount || amount.isZero()) return '0/秒'
-  const sign = amount.isPositive() ? '+' : '-'
-  return sign + magnitude(amount.abs()) + '/秒'
+  const sign = amount && !amount.isZero() && amount.isPositive() ? '+' : ''
+  return sign + fmtFixed(amount) + '/秒'
 }
 
 /** 秒 -> 中文时长（时间域仍是 Number） */
@@ -177,15 +143,15 @@ export function fmtTime(seconds) {
 }
 
 /** 有界比例 → 百分比文本（入参是 Number：来自 Decimal 的比值请先 moneyToRatio / moneyToNumber） */
-export function fmtPercent(value, digits = 0) {
+export function fmtPercent(value, digits = 2) {
   return (value * 100).toFixed(digits) + '%'
 }
 
-/** 效果与供给百分比固定两位小数（整数省略 .00）；两位内显示为 0 的极小非零量用科学计数法。 */
+/** 效果与供给百分比固定两位小数；极小非零量用科学计数法。 */
 export function fmtEffectPercent(value) {
   const percent = money(value).times(100)
-  return (percent.isZero() ? '0' : percent.abs().lt(0.005)
-    ? percent.toExponential(2) : dropWholeZeros(percent.toFixed(2))) + '%'
+  return (!percent.isZero() && percent.abs().lt('0.005')
+    ? percent.toExponential(2) : percent.toFixed(2)) + '%'
 }
 
 export function fmtClock(timestamp) {

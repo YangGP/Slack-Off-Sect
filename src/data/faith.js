@@ -10,8 +10,26 @@ import { ZERO, money, moneyMax } from '../game/decimal.js'
 /** 规则代际：旧键存档一律不进入本代加载路径。 */
 export const D7_RULESET = 'd7.1'
 export const FAITH_PROGRESSION_VERSION = 1
-/** 证心兑换：10000 愿力 → 1 道心。 */
+/** 证心兑换：10000 愿力 → 1 道心（再乘道心阶梯加成）。 */
 export const DAO_HEART_DIVISOR = 10000
+
+/**
+ * 道心阶梯（2026-10-28，参照猫国超越/太阳革命的结构补缺）：
+ * 以累计证心 totalDaoHeart（跨轮回、只增不减）为阶梯，逐级放大上行转化——
+ * 每级证心所得 +10%（对标猫国 TT 放大 Adore 转化率），并把「道心护持」
+ * （余额身死减免）的软上限再抬 2 个百分点（上层放大下层，正反馈链）。
+ * 阶梯不消耗、不重置；转世/飞升/身死随修持与累计一同保留。
+ */
+export const DAO_HEART_TIER_THRESHOLDS = [50, 200, 800, 3200, 12800]
+/** 每级证心所得加成 */
+export const DAO_HEART_TIER_ATTUNE_BONUS = 0.1
+/** 道心护持：基础软上限 15%，每级阶梯 +2 个百分点（5 级满 25%）。 */
+export const DAO_HEART_GUARD_BASE_CAP = 0.15
+export const DAO_HEART_GUARD_TIER_CAP = 0.02
+/** 道心护持：余额平方根曲线 0.05×sqrt(道心)，存量生效、不消耗。 */
+export const DAO_HEART_GUARD_SQRT_K = 0.05
+/** 道心长明：开启道心护持（余额→身死减免）这条余额增益的研究 id。 */
+export const DAO_HEART_ILLUMINATION_ID = 'daoHeartIllumination'
 
 /** 本世仪轨：多级、愿力计价，转世/飞升/身死时清空。 */
 export const RITUALS = [
@@ -30,7 +48,7 @@ export const RITUALS = [
 /** 永久道心修持：跨轮回保留，道心计价。 */
 export const CULTIVATION = [
   { id: 'vowInsight', name: '凝愿真解', glyph: '解', baseCost: 1, growth: 2, max: 10,
-    desc: '每级提高凝愿所得愿力：C(n)=min(1, 0.05×(sqrt(1+40n)-1))。', needs: { realm: 6, upgrade: 'vowPower' } },
+    desc: '每级提高凝愿所得愿力 10%，满级恰好 +100%。', needs: { realm: 6, upgrade: 'vowPower' } },
   { id: 'realmDevotion', name: '万民归心', glyph: '归', baseCost: 1, growth: 2, max: 10,
     desc: '每级强化当前宗门境界的生产奖励 10%。', needs: { realm: 6, upgrade: 'vowPower' } },
   { id: 'tribulationVow', name: '应劫正愿', glyph: '劫', baseCost: 1, growth: 2, max: 5,
@@ -69,12 +87,21 @@ export const FAITH_UPGRADES = [
     needs: { realm: 9, upgrades: ['mahayanaArt'] },
   },
   {
-    id: 'vowGuard', name: '愿力护道', glyph: '愿', kind: 'faith', page: 'faith',
+    id: 'vowGuard', name: '凝愿护身', glyph: '愿', kind: 'faith', page: 'faith',
     cost: { insight: 12000, faith: 6000 },
-    desc: '以愿力护持道体、消解天威。本世突破失败后的身死概率降低 5 个百分点，最低为 0%。',
+    desc: '以香火凝愿护持道体、消解天威。本世突破失败后的身死概率降低 5 个百分点，最低为 0%。',
     effectDesc: '学会后本世常驻生效，无需逐次投入；突破失败后的身死概率降低 5 个百分点，最低为 0%。',
     effects: { tribulationSafety: 0.05 },
     needs: { realm: 9, upgrades: ['vowPower'] },
+  },
+  {
+    id: DAO_HEART_ILLUMINATION_ID, name: '道心长明', glyph: '明', kind: 'faith', page: 'faith',
+    cost: { insight: 6000, faith: 3000 },
+    desc: '道心长明如灯，护持道体。学会后道心余额被动生效：突破失败后的身死概率相对降低，存量不消耗。',
+    effectDesc: '道心护持：突破失败后身死概率相对 −min(15%+2%×道心阶梯级, 5%×√道心)，余额生效、不消耗。本世常驻，轮回后须重新研究；道心余额与累计阶梯保留。',
+    effects: {},
+    note: '开启道心护持（余额→身死减免）',
+    needs: { realm: 7, upgrades: ['vowPower'] },
   },
 ]
 

@@ -4,7 +4,7 @@ import { BUILDINGS, BUILDING_MAP } from '@/data/buildings'
 import { buildingMeta } from '@/data/productionStages'
 import { WORLD_LIVING_TARGETS } from '@/data/worldFacilities'
 import { ALL_UPGRADES, UPGRADE_MAP } from '@/data/upgrades'
-import { treasureMult, habitabilityEffects, jobOutputs, karmaMultipliers, calendarAt, isBuildingUnlocked, isJobUnlocked, isUpgradeUnlocked, isCraftUnlocked, buildingBoostAvailable } from './core'
+import { treasureMult, treasureLevel, habitabilityEffects, jobOutputs, karmaMultipliers, calendarAt, isBuildingUnlocked, isJobUnlocked, isUpgradeUnlocked, isCraftUnlocked, buildingBoostAvailable } from './core'
 import { ACHIEVEMENT_REWARD } from '@/data/achievements'
 import { JOBS } from '@/data/jobs'
 import { gameNow, economyDetailsEnabled, seasonRatioOverride } from '../context'
@@ -13,7 +13,7 @@ import { MONEY_INFINITY, ONE, ZERO, money, moneyMax, moneyMin, moneySum, moneyTo
 import { PROCESSING_STATIONS } from '@/data/industry'
 import { CRAFTS } from '@/data/crafts'
 import { computeAutoCraftDrain } from './craftingRules'
-import { discipleFactor, discipleTrainingCost } from '@/data/disciples'
+import { discipleFactor } from '@/data/disciples'
 import { loyaltyEfficiency, daoLevel } from '@/data/samsara'
 import { planWorlds, finishWorldPlan, attachWorldPlan, worldSegment } from './worldRules'
 import { talentBonus } from '@/data/talents'
@@ -21,6 +21,7 @@ import { isEntryEnabled } from '@/data/modules'
 import { faithRatioBonus, faithStorageRatio, realmProductionMultiplier, ritualLevel } from './faith'
 import { karmaShopBonuses } from './karmaShop'
 import { registerStaticMoneyCache } from '../staticMoneyCache'
+import { knowledgeFeedback } from './knowledge'
 
 const BUILDING_BOOST_MAP = Object.fromEntries(BUILDINGS.filter(b => b.boost).map(b => [b.boost.id, b.boost]))
 
@@ -150,7 +151,7 @@ export function applyEffects(ef, mult, targets, src) {
       acc.craftBonusByResource[res] = (acc.craftBonusByResource[res] || 0) + value * mult
     }
   }
-  for (const field of ['processingCapacityRatio', 'craftSpeedByRecipe', 'craftCostReduction']) {
+  for (const field of ['processingFuelDiscount', 'craftSpeedByRecipe', 'craftCostReduction']) {
     if (!ef[field]) continue
     acc[field] ||= {}
     for (const [id, value] of Object.entries(ef[field])) acc[field][id] = (acc[field][id] || 0) + value * mult
@@ -164,19 +165,17 @@ export function applyEffects(ef, mult, targets, src) {
   if (ef.ascendBonus) acc.ascendBonus += ef.ascendBonus * mult
   if (ef.arrivalBonus) acc.arrivalBonus += ef.arrivalBonus * mult
   if (ef.breakthroughDiscount) acc.breakthroughDiscount += ef.breakthroughDiscount * mult
-  // 突破失败后身死减免（香火线《愿力护道》等）：累加为百分点，progression 结算身死概率时扣减。
+  // 突破失败后身死减免（香火线《凝愿护身》等）：累加为百分点，progression 结算身死概率时扣减。
   if (ef.tribulationSafety) acc.tribulationSafety += ef.tribulationSafety * mult
   if (ef.offlineHours) acc.offlineHours += ef.offlineHours * mult
   if (ef.karmaRatio) acc.karmaRatio += ef.karmaRatio * mult
   if (ef.autoCraft) acc.autoCraftUnlocked = true
-  if (ef.autoCraftSpeedControl) acc.autoCraftSpeedUnlocked = true
   if (ef.autoCondenseLiquid) acc.autoCondenseLiquidUnlocked = true
-  if (ef.energyCraft) acc.energyCraftUnlocked = true
   if (ef.discipleTraining) acc.discipleTrainingUnlocked = true
   if (ef.autoTalentJobs) acc.autoTalentJobsUnlocked = true
   if (ef.recruitMode) acc.recruitModeUnlocked = true
   if (ef.autoDiscipleBreakthrough) acc.autoDiscipleBreakthroughUnlocked = true
-  for (const field of ['processingPowerCapacity', 'processingCoolingRatio']) {
+  for (const field of ['processingCoolingBonus', 'processingCoolingRatio']) {
     if (ef[field]) acc[field] = (acc[field] || 0) + ef[field] * mult
   }
   if (ef.prod) {
@@ -218,6 +217,9 @@ export function applyEffects(ef, mult, targets, src) {
   if (ef.huntSuccessBonus) acc.huntSuccessBonus += ef.huntSuccessBonus * mult
   if (ef.huntYieldBonus) acc.huntYieldBonus += ef.huntYieldBonus * mult
   if (ef.huntCostReduction) acc.huntCostReduction += ef.huntCostReduction * mult
+  // 法宝场景联动（2026-10-28）：受伤减免为相对值（结算处封顶 0.8），机缘为百分点（FORTUNE_CAP 封顶）
+  if (ef.huntInjuryReduction) acc.huntInjuryReduction += ef.huntInjuryReduction * mult
+  if (ef.fortuneBonus) acc.fortuneBonus += ef.fortuneBonus * mult
 }
 
 /**
@@ -278,7 +280,6 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     offlineHours: CONFIG.OFFLINE_CAP_HOURS,
     karmaRatio: 0,
     autoCraftUnlocked: false,
-    autoCraftSpeedUnlocked: false,
     autoCondenseLiquidUnlocked: false,
     discipleTrainingUnlocked: false,
     autoTalentJobsUnlocked: false,
@@ -289,6 +290,8 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     huntSuccessBonus: 0,
     huntYieldBonus: 0,
     huntCostReduction: 0,
+    huntInjuryReduction: 0,
+    fortuneBonus: 0,
   }
   // bonus 是加成倍率的「逐项拆分账」：{ ratio: {res:[条目]}, ratioAll: [条目], reactorRatio: [条目] }
   const bonus = { ratio: {}, ratioAll: [], reactorRatio: [] }
@@ -399,6 +402,15 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     const enabled = !up.upkeep || state.upgradeEnabled?.[up.id] !== false
     const mult = treasureMult(state, up) * (supply[up.id] ?? 1) * Number(enabled)
     applyEffects(up.effects, mult, targets, details ? { kind: 'upgrade', id: up.id, label: up.name, count: 1 } : null)
+    // 法宝祭炼解锁（2026-10-28）：等级达标的 refineUnlocks 效果同样乘 treasureMult 进累计；
+    // 等级是玩家实付的祭炼投入，旧档已达标即自动生效。
+    if (up.kind === 'treasure' && Array.isArray(up.refineUnlocks)) {
+      const level = treasureLevel(state, up.id)
+      for (const unlock of up.refineUnlocks) {
+        if (!unlock || !unlock.effects || (unlock.level || 0) > level) continue
+        applyEffects(unlock.effects, mult, targets, details ? { kind: 'upgrade', id: up.id, label: up.name, count: 1 } : null)
+      }
+    }
     if (up.effects?.prod) {
       const prodMap = cachedMoneyMap(up.effects.prod)
       for (const k in prodMap) {
@@ -531,6 +543,14 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     })
   }
 
+  const knowledge = knowledgeFeedback(state)
+  derived.knowledgeInsightRatio = knowledge.insightRatio
+  if (knowledge.insightRatio > 0) {
+    ratio.insight = (ratio.insight || 0) + knowledge.insightRatio
+    bonus.ratio.insight ||= []
+    bonus.ratio.insight.push({ kind: 'knowledge', id: 'daoNote', label: '研读氛围',
+      count: knowledge.insightRatio / CONFIG.DAONOTE_INSIGHT_RATIO, value: knowledge.insightRatio })
+  }
   const rates = {}
   for (const r of RESOURCES) {
     if (r.noProduction) {
@@ -623,29 +643,9 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     expense[res] = moneySum(expenseList[res].map(item => item.value))
   }
   for (const res in maint) if (expense[res] === undefined) expense[res] = maint[res].negated()
-  // 传功：按弟子有效境界的持续灵气开销；修为已满不收费，灵气不足（口粮与维护优先）整批暂停、不欠账。
-  let trainingCost = ZERO
-  {
-    let raw = ZERO
-    let count = 0
-    for (const member of state.disciples.members) {
-      const cost = discipleTrainingCost(member, state.realm, state)
-      if (money(cost).gt(0)) { raw = raw.plus(cost); count++ }
-    }
-    // 可用灵气按本段时长折算；金额精确比较，不再用相对容差放行「差一点点」的支付。
-    // 灵气底线：预留 upkeep × trainingQiFloorSeconds 的口粮库存，传功不得击穿（0 关闭，设置见 docs/DISCIPLE-PROGRESSION.md §2.2.2）。
-    const qiFloor = money(upkeep).times(state.settings?.trainingQiFloorSeconds || 0)
-    const available = moneyMax(ZERO, (state.resources.qi ?? ZERO).div(seconds)
-      .plus(rates.qi ?? ZERO).plus(expense.qi ?? ZERO))
-    if (acc.discipleTrainingUnlocked && raw.gt(0) && available.gte(raw.plus(qiFloor.div(seconds)))) {
-      trainingCost = raw
-      if (!expenseList.qi) expenseList.qi = []
-      expenseList.qi.push({ kind: 'upkeep', id: 'training', label: '传功', count, value: raw.negated() })
-      expense.qi = (expense.qi ?? ZERO).minus(raw)
-    }
-  }
-  derived.trainingActive = trainingCost.gt(0)
-  derived.trainingCost = trainingCost
+  // 兼容旧测量输出：培养改为即时服丹，已无持续灵气开销。
+  derived.trainingActive = false
+  derived.trainingCost = ZERO
   // 净额：产出 − 出项（界面左栏与状态行显示的都是它）
   const net = {}
   for (const r of RESOURCES) {
@@ -740,31 +740,23 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   derived.craftBonus = acc.craftBonus
   derived.craftBonusByResource = acc.craftBonusByResource
   derived.industrial = state.realm >= 4
-  derived.processingCapacityRatio = { ...(acc.processingCapacityRatio || {}) }
-  for (const station of PROCESSING_STATIONS) derived.processingCapacityRatio[station.id] = (derived.processingCapacityRatio[station.id] || 0) + perks.stationCapacityRatio
-  derived.processingCapacityRatio.condensation = (derived.processingCapacityRatio.condensation || 0) + (support.condensationCapacity || 0)
+  derived.processingFuelDiscount = Object.fromEntries(PROCESSING_STATIONS.map(({ id }) =>
+    [id, Math.min(1, (acc.processingFuelDiscount?.[id] || 0) + perks.stationFuelDiscount)]))
+  derived.condensationCoolingDiscount = support.condensationCoolingDiscount || 0
   derived.craftSpeedByRecipe = { ...(acc.craftSpeedByRecipe || {}) }
   for (const id of ['recordDaoNote', 'compileDaoTreatise', 'drawArrayDiagram']) derived.craftSpeedByRecipe[id] = (derived.craftSpeedByRecipe[id] || 0) + perks.knowledgeCraftSpeed
   if (support.alchemyRecipe) derived.craftSpeedByRecipe[support.alchemyRecipe] = (derived.craftSpeedByRecipe[support.alchemyRecipe] || 0) + (support.alchemySpeed || 0)
   derived.craftCostReduction = acc.craftCostReduction || {}
-  derived.processingCapacity = Object.fromEntries(PROCESSING_STATIONS.map(station => {
-    let capacity = station.baseUpgrade && state.upgrades[station.baseUpgrade] ? 1 : 0
-    for (const [id, perBuilding] of Object.entries(station.buildings)) {
-      const entry = state.buildings[id]
-      if (entry?.on) capacity += entry.count * (supply[id] ?? 1) * (id === 'herbGarden' ? buildingMeta(state, id).nurseryCapacity ?? perBuilding : perBuilding)
-    }
-    return [station.id, capacity * (1 + (derived.processingCapacityRatio[station.id] || 0))]
-  }))
-  derived.energyCraftUnlocked = !!acc.energyCraftUnlocked
-  derived.processingPowerCapacity = acc.processingPowerCapacity || 0
   const crystalArray = state.buildings.crystalArray
   const coolingArrays = crystalArray?.on ? crystalArray.count * (supply.crystalArray ?? 1) : 0
   derived.processingCoolingRatio = acc.processingCoolingRatio || 0
-  derived.processingCoolingCapacity = Object.values(derived.processingCapacity).reduce((sum, n) => sum + n, 0) * CONFIG.PROCESSING_COOLING_CAPACITY_RATIO
-    + coolingArrays * 2 * (1 + (acc.processingCoolingRatio || 0))
+  derived.processingCoolingCapacity = CONFIG.PROCESSING_BASE_COOLING + (acc.processingCoolingBonus || 0)
+    + coolingArrays * 2 * (1 + derived.processingCoolingRatio)
   derived.huntSuccessBonus = acc.huntSuccessBonus
   derived.huntYieldBonus = acc.huntYieldBonus
   derived.huntCostReduction = acc.huntCostReduction
+  derived.huntInjuryReduction = Math.min(0.8, acc.huntInjuryReduction)
+  derived.fortuneBonus = acc.fortuneBonus
   derived.disasterGuard = Math.min(CONFIG.DISASTER_GUARD_CAP, acc.disasterGuard)
   derived.disasterGuardByResource = acc.disasterGuardByResource
   derived.ascendBonus = acc.ascendBonus
@@ -776,11 +768,6 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   derived.offlineHours = acc.offlineHours
   derived.daoAutomation = state.samsara?.automation === true || money(state.dao ?? ZERO).gte(1)
   derived.autoCraftUnlocked = acc.autoCraftUnlocked || derived.daoAutomation
-  derived.autoCraftSpeedUnlocked = acc.autoCraftSpeedUnlocked
-  derived.autoCraftSpeeds = Object.fromEntries(CRAFTS.map(recipe => {
-    const speed = state.settings.autoCraftSpeeds?.[recipe.id]
-    return [recipe.id, derived.autoCraftSpeedUnlocked && CONFIG.AUTO_CRAFT_SPEEDS.includes(speed) ? speed : 1]
-  }))
   derived.autoCondenseLiquidUnlocked = acc.autoCondenseLiquidUnlocked
   derived.discipleTrainingUnlocked = !!acc.discipleTrainingUnlocked
   derived.autoTalentJobsUnlocked = !!acc.autoTalentJobsUnlocked
@@ -811,11 +798,12 @@ export function finishDerived(state, derived) {
 }
 
 /**
- * 离线逐秒推进期间，只有供给仍充足（或无来源物料持续断供）、传功状态不变时才复用经济数据。
+ * 离线逐秒推进期间，只有供给仍充足（或无来源物料持续断供）时才复用经济数据。
  * 人口、岗位、历法、增益与模块结算仍由 simulation 在各自边界重算；这里检查库存变化。
  * 只供同一次逐秒推演的相邻步骤使用（默认离线，审计可显式启用在线复用），不能跳过玩家操作后的重算。
  */
 export function canReuseEconomy(state, derived, seconds) {
+  if (knowledgeFeedback(state).insightRatio !== derived.knowledgeInsightRatio) return false
   if (Object.values(state.worlds || {}).some(w => w.level > 0 && w.memberId != null)) return false
   if (state.disciples.members.some(m => (m.loyalty ?? 1) < 1)) return false
   if (state.buffs.some(buff => (buff.until || 0) <= gameNow(state))) return false
@@ -844,16 +832,6 @@ export function canReuseEconomy(state, derived, seconds) {
       const other = moneyMax(ZERO, (derived.rates[res] ?? ZERO).minus(output))
       if (output.gt(room.plus(sink).minus(other))) return false
     }
-  }
-  if (derived.discipleTrainingUnlocked) {
-    let training = ZERO
-    for (const member of state.disciples.members) training = training.plus(discipleTrainingCost(member, state.realm, state))
-    // expense 已含上一轮的传功费，先加回，再按当前库存判断能否继续传功；底线口径与重算门控保持一致。
-    const available = moneyMax(ZERO, (state.resources.qi ?? ZERO).div(dt)
-      .plus(derived.rates.qi ?? ZERO).plus(derived.expense.qi ?? ZERO).plus(derived.trainingCost))
-    const qiFloor = money(derived.upkeep).times(state.settings?.trainingQiFloorSeconds || 0)
-    const cost = training.gt(0) && available.gte(training.plus(qiFloor.div(dt))) ? training : ZERO
-    if (!cost.eq(derived.trainingCost)) return false
   }
   return true
 }

@@ -9,14 +9,16 @@
  *   配方与能力知识保留修真，16 个纯应用升级归技艺（ID 不变，存档兼容）。
  *   制度、招募、离线等经营节点收进「宗门经营」组。
  *
- * 与 /技艺·法宝/ 的分工：
+ * 与 /技艺/、/法宝/ 的分工：
  *   修真（本文件）：灵气与材料研究、心法支线及宗门经营，承接知识解锁、系统与研究成果；
  *                   知识节点可附带增益；心法线承接心印与修持
- *   技艺           ：通用及专业产量、工位、节料、仓储与破境优惠；法宝由修真解锁后炼成
+ *   技艺           ：通用及专业产量、工位、节料、仓储与破境优惠（工艺优化）
+ *   法宝           ：专攻器具（1~2 资源/场景的极大加成），由技艺解锁后炼成
  *
- * 两者共用「灵机」货币与已学记录，也都用 `needs` 做门禁；`needs.upgrades` 可跨页引用。
+ * 三者共用「已学记录」，也都用 `needs` 做门禁；`needs.upgrades` 可跨页引用。
  */
 import { TECHNIQUES } from './techniques.js'
+import { TREASURES } from './treasures.js'
 import { WORLD_RESEARCH } from './worldFacilities.js'
 import { FAITH_UPGRADES } from './faith.js'
 import { insertAfter } from './modules.js'
@@ -60,7 +62,7 @@ const CORE_CULTIVATION = [
     cost: { insight: 150 },
     desc: '静坐三日，看清明堂之上那一缕白气的来路与去向。已有弟子嘀咕：这气莫不是一粒一粒凑成的？——只是谁也拿不出凭据。聚灵之理自此可画。',
     effects: { unlockBuildings: [] },
-    note: '开启参悟：灵气测定；承接阵法精要',
+    note: '开启参悟：灵气测定、居所营造；承接阵法精要',
     effectDesc: '因此看得懂气脉走向：可继续测定灵气，结合引气诀研习阵法精要。',
     needs: { upgrades: ['qiOrigin'] },
   },
@@ -72,7 +74,7 @@ const CORE_CULTIVATION = [
     desc: '立「一息」之度，把氤氲灵气按单位量出。聚气、凝液自此有据可依，不再全凭手感。',
     effectDesc: '因此量得出灵气的分量，为凝聚与后续计量立下基准。',
     effects: { unlockBuildings: [] },
-    note: '开启参悟：居所营造',
+    note: '开启参悟：凝气化液',
     needs: { upgrades: ['qiGazing'] },
   },
 
@@ -86,7 +88,8 @@ const CORE_CULTIVATION = [
     effectDesc: '因此化得出合格灵液：灵气可按标准凝成灵液。',
     effects: { unlockBuildings: [] },
     note: '开启配方：凝气成液',
-    needs: { upgrades: ['preachArt'] },
+    // 「一息」之度由《灵气测定》承接：凝聚前先立计量；讲经法仍是知识来源的前置。
+    needs: { upgrades: ['preachArt', 'qiMeasure'] },
   },
   {
     id: 'liquidArt',
@@ -94,9 +97,8 @@ const CORE_CULTIVATION = [
     glyph: '液',
     cost: { insight: 3200, daoNote: 6 },
     desc: '掌握按份化液后，稳定灵压与玉瓶收取，把凝液整理成可持续运转的工艺。',
-    effectDesc: '因此开得出基础凝聚工位：金丹起可自动凝液，后续凝晶配方也共用此工位。',
+    effectDesc: '凝液配方归入凝聚工位，与后续凝晶配方共用批量档位。',
     effects: { unlockBuildings: [] },
-    note: '提供基础凝聚工位',
     // 研究按灵机费用与仓容推进；建筑、配方保留各自条件。讲经法经凝气化液传递。
     needs: { upgrades: ['qiLiquid'] },
   },
@@ -205,9 +207,9 @@ const CORE_CULTIVATION = [
     glyph: '用',
     cost: { insight: 96000, arrayDiagram: 1 },
     desc: '湮灭炉里翻出的灵能，不只用来催产 —— 更要定下灵势、输运与负荷之法，才把灵能稳妥接入宗门。',
-    effectDesc: '将灵能接入专业工位。启用灵能驱动后，每单位额外加工容量每秒消耗0.1灵能，受灵能枢供能与冷却回路限制。',
-    effects: { energyCraft: true },
-    note: '解锁：工位灵能驱动；动力断供自动回落到普通加工',
+    effectDesc: '将灵能接入工位，开放5×批量。额外加工份数消耗灵能，需要加工冷却。',
+    effects: {},
+    note: '解锁工位5×灵能驱动',
     // 炼虚才把化神所得的灵能定义并接入应用；此前灵能只积累。
     needs: { upgrades: ['annihilationArt'], realm: 7 },
   },
@@ -454,7 +456,7 @@ const CORE_CULTIVATION = [
     name: '镇守纹',
     glyph: '纹',
     cost: { insight: 8000, daoNote: 12 },
-    desc: '将固形结构向外延伸，抵御外部冲击。为炼虚参悟镇岳符与符法精微建立基础。',
+    desc: '将固形结构向外延伸，抵御外部冲击。为参悟符法精微建立基础。',
     effects: { unlockBuildings: [] },
     needs: { upgrades: ['conductionRune', 'preachArt'] },
   },
@@ -504,9 +506,8 @@ const CORE_CULTIVATION = [
     glyph: '符',
     cost: { insight: 28000, talisman: 120, daoTreatise: 2 },
     desc: '将复合符文发展为立体结构，以镇守纹稳定边界，使符文能够承受更强的气机。',
-    effectDesc: '因此画得出镇岳符：一笔落下，山岳为之定。',
-    effects: { unlockBuildings: [] },
-    note: '开启参悟：镇岳符',
+    effectDesc: '因此刻符愈发精到：符箓制作产出 +5%。',
+    effects: { craftBonusByResource: { talisman: 0.05 } },
     needs: { upgrades: ['compositeRune', 'guardRune'] },
   },
 
@@ -671,11 +672,11 @@ const CORE_CULTIVATION = [
   },
   {
     id: 'mentorship',
-    name: '传功授业',
+    name: '丹道育养',
     glyph: '授',
     cost: { insight: 2400 },
-    desc: '把讲经的道理落到人身上：以灵气为人温养经脉，或以天材地宝为一次冲关护法。',
-    effectDesc: '因此可以对指定弟子传功加速修炼，或为其下一次突破预付护道材料。',
+    desc: '辨明药性，以丹药助弟子积累修为，以天材地宝为一次冲关护法。',
+    effectDesc: '解锁弟子服用丹药、凝元丹与九转丹即时增加修为，也可为下一次突破预付护道材料。',
     effects: { discipleTraining: true },
     needs: { upgrades: ['preachArt', 'oralTeaching', 'incenseVow'] },
   },
@@ -685,9 +686,9 @@ const CORE_CULTIVATION = [
     glyph: '教',
     cost: { insight: 3800, daoNote: 5 },
     desc: '因材施教，各随其器。学会后可在弟子页开启「自动突破」，由长老公断何人可冲关。',
-    effectDesc: '修满且无调息的弟子可自动发起突破：重点名单优先、缺料跳过等待，培养预算与宗门材料保留优先；仅在线结算，离线不突破。',
+    effectDesc: '修满且无调息的弟子可自动发起突破：重点名单优先、缺料跳过等待，培养预算与宗门材料保留优先；在线与有效离线均生效。',
     effects: { autoDiscipleBreakthrough: true },
-    // 前置《传功授业》与《知人善任》：自动突破属于培养策略，须先掌握手动培养与识人之明。
+    // 前置《丹道育养》与《知人善任》，保留旧研究标识以兼容存档。
     needs: { upgrades: ['mentorship', 'talentAssignment'] },
   },
   {
@@ -700,16 +701,6 @@ const CORE_CULTIVATION = [
     effects: { autoCraft: true },
     // 自动制作由基础木作、炼丹与炼器知识承接，不要求购买增产技艺。
     needs: { upgrades: ['forgeArt'] },
-  },
-  {
-    id: 'craftTempo',
-    name: '疾炼法',
-    glyph: '疾',
-    cost: { insight: 4000 },
-    desc: '以阵纹统筹丹火、器械与刻纹节拍。金丹起木作、炼器、刻纹、丹道与凝聚加工容量 +100%，开放各配方自动速限；提速需要更多持续供料。',
-    effectDesc: '各配方可选1×、2×、5×、10×自动速限；金丹起受专业设施共享容量约束，扩建工位才能同时扩产。每份收益不因速限改变。',
-    effects: { autoCraftSpeedControl: true, processingCapacityRatio: { woodwork: 1, forge: 1, inscription: 1, alchemy: 1, condensation: 1 } },
-    needs: { upgrades: ['intuition', 'arrayAssembly', 'liquidArt'] },
   },
   {
     id: 'ancestorArt',
@@ -835,7 +826,7 @@ const CORE_CULTIVATION = [
   },
   {
     // 前期缓速（拆枢纽）：聚灵大阵、清风小院、典籍库不再挂本条，库房与「压制石材」承接主题；
-    // 费用定在满基础仓一档（200）——典籍库的石材造价反而压在本条之后，此前灵机仓容只有基础 200。
+    // 费用仍为 200 灵机，藏经阁提供少量前期仓容；典籍库所需石材在本条之后开放。
     id: 'quarryArt',
     name: '凿石要诀',
     glyph: '凿',
@@ -855,15 +846,15 @@ const CORE_CULTIVATION = [
     needs: { upgrades: ['quarryArt', 'masonryArt', 'preachArt'] },
   },
   {
-    // 满基础仓（200）一档：木屋与清风小院成对随本条显形；研究变贵后由「攒满一仓一条」节流，
-    // 典籍库在本条之后的凿石段才立得起来（其石材造价需先会压制）。
+    // 观气之后即可参悟（150 灵机，与观气法同档）：木屋与清风小院成对随本条显形，住房扩编让悟道者早上岗；
+    // 典籍库仍压在凿石段之后：石材造价需先会压制。
     id: 'homePlanning',
     name: '居所营造',
     glyph: '居',
-    cost: { insight: 200 },
+    cost: { insight: 150 },
     desc: '按入住人数布置通风、采光与排水，掌握后可营造木屋与清风小院。居所每个已入住名额提供1点宜居度，空房不计；超出居所容量的弟子不受益。',
     effects: { habitabilityPerHousing: 1 },
-    needs: { upgrades: ['qiMeasure'], buildings: [{ id: 'hut', count: 1 }, { id: 'library', count: 1 }, { id: 'quarry', count: 1 }] },
+    needs: { upgrades: ['qiGazing'], buildings: [{ id: 'hut', count: 1 }, { id: 'library', count: 1 }, { id: 'quarry', count: 1 }] },
   },
   {
     id: 'waterSanitation',
@@ -879,7 +870,7 @@ const CORE_CULTIVATION = [
     name: '园林营造',
     glyph: '园',
     cost: { insight: 6000 },
-    desc: '顺山势划分静修与劳作区域，配合灵纹隔声。宜居度 +8，掌握玄铁混灵土后可营造清幽园林。',
+    desc: '顺山势划分静修与劳作区域，配合灵纹隔声。宜居度 +8。',
     effects: { habitability: 8 },
     needs: { upgrades: ['waterSanitation', 'calmMind'] },
   },
@@ -958,8 +949,8 @@ export const CULTIVATION = HUNT_UPGRADES.reduce(
   [...CORE_CULTIVATION, ...WORLD_RESEARCH],
 )
 
-/** 两层合起来的完整列表：产出计算、解锁判定、文案都要用它 */
-export const ALL_UPGRADES = [...CULTIVATION, ...TECHNIQUES, ...FAITH_UPGRADES]
+/** 三层合起来的完整列表：产出计算、解锁判定、文案都要用它（修真 → 技艺 → 法宝） */
+export const ALL_UPGRADES = [...CULTIVATION, ...TECHNIQUES, ...TREASURES, ...FAITH_UPGRADES]
 
 /** id -> 条目（跨层引用依赖时用，例如修真节点 needs 里写一条技艺） */
 export const UPGRADE_MAP = Object.fromEntries(ALL_UPGRADES.map((u) => [u.id, u]))

@@ -7,17 +7,18 @@
  * 关键口径：**已修持花掉的仙缘不再计入产出乘区**（karmaMultipliers 只吃余额），
  * 「囤加成 vs 买特权」是本系统的核心决策。
  *
- * 定价采用首价×增长率^已购等级，保留小数；新旧共14项。
+ * 定价采用首价×增长率^已购等级，保留小数。
  * 买满所需轮数取决于经营策略，尚未完成长期校准。
  */
 
 import { ZERO, moneyNonNegative } from '../game/decimal.js'
 
 export const KARMA_PROGRESSION_VERSION = 1
+export const REBUILD_PERK_ID = 'rebuildPact'
 
 /**
  * 永久修持条目。effect 为每级数值，规则层按等级线性求和：
- *   buildingDiscount 建筑造价折扣（乘算 (1-discount)，全游戏唯一建筑价格折扣层）
+ *   buildingDiscount 建筑固定造价折扣（与知识持有折扣分别乘算；涨价率另计）
  *   researchInsightDiscount 普通研究直接灵机费用折扣
  *   offlineHours     离线收益上限（小时，与龟息功/定息法同层相加）
  *   storageRatio     有限容量加成（乘在仙缘仓储乘区之上）
@@ -27,6 +28,12 @@ export const KARMA_PROGRESSION_VERSION = 1
  *   deathKeepBonus   身死保留仙缘比例加成（在 0.5 基础上加百分点）
  */
 export const KARMA_PERKS = [
+  {
+    id: REBUILD_PERK_ID, name: '重建法契', glyph: '契', baseCost: 5, growth: 1, max: 1,
+    effect: {},
+    desc: '永久解锁重建方案。每次开启新一世后，可在仙途商店手动启用。',
+    needs: {},
+  },
   {
     id: 'foundationEcho', name: '道基共鸣', glyph: '基', baseCost: 8, growth: 1.5, max: 5,
     effect: { buildingDiscount: 0.03 },
@@ -76,7 +83,7 @@ export const KARMA_PERKS = [
     needs: {},
   },
   {"id":"constructionLineage","name":"营造法统","glyph":"营","baseCost":120,"growth":2,"max":5,"effect":{"buildingPriceReduction":0.002},"needs":{"ascensions":1},"desc":"地面建筑涨价率每级降低0.002，最低1.05；含灵能阶段，不含小界。"},
-  {"id":"artisanLegacy","name":"百工传承","glyph":"百","baseCost":40,"growth":1.8,"max":5,"effect":{"stationCapacityRatio":0.05},"needs":{"bestRealm":4},"desc":"六类既有工位容量比例每级+5%，不赠基础工位。"},
+  {"id":"artisanLegacy","name":"百工传承","glyph":"百","baseCost":40,"growth":1.8,"max":5,"effect":{"stationFuelDiscount":0.02},"needs":{"bestRealm":4},"desc":"六类工位的自动加工动力费用每级降低2%。"},
   {"id":"powerCalibration","name":"灵枢调校","glyph":"灵","baseCost":60,"growth":1.8,"max":5,"effect":{"productionEnergyDiscount":0.02},"needs":{"bestRealm":7},"desc":"五类高阶生产设施灵能维护每级减少2%，最多10%。"},
   {"id":"worldMaterialThrift","name":"仙材节用","glyph":"仙","baseCost":80,"growth":1.8,"max":5,"effect":{"worldBuildingDiscount":0.02},"needs":{"worldBlueprint":true},"desc":"小界采集、承载及专属设施建设材料每级减少2%，不含维护和配方。"},
   {"id":"refinementInsight","name":"祭器心得","glyph":"祭","baseCost":30,"growth":1.8,"max":5,"effect":{"refineInsightDiscount":0.03},"needs":{"bestRealm":4},"desc":"法宝祭炼灵机费用每级减少3%，不减炼成或其他材料。"},

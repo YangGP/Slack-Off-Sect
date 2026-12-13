@@ -1,3 +1,4 @@
+import { PROCESSING_STATIONS } from '../src/data/industry.js'
 /**
  * 模拟玩家策略（供 tools/balance.mjs 与长测脚本共用）。
  *
@@ -32,7 +33,7 @@ export const PRIORITY = [
   'quarry',
   'workshop',
   'livingCourt',
-  'communalHall',
+  'warmFurChamber',
   // 天然灵石来源：与炼铁炉同一条寻脉线，排在旁边（参照玩家必须知道它，
   // 否则新建筑永远不出现在推演里 —— 实测加进去之前，10 小时曲线一字不差）
   'spiritQuarry',
@@ -48,7 +49,7 @@ export const PRIORITY = [
   'incenseCauldron',
   'meditationPool',
   'cleansingBath',
-  'quietGarden',
+  'spiritFurCourt',
   'observatory',
   'mansion',
   'arcaneVault',
@@ -238,8 +239,15 @@ export function createBot(state, derived, policy = {}) {
   const importNeeds = () => {
     const need = realmNeed() || {}
     const demand = { crystal: need.crystal || ZERO, mithril: need.mithril || ZERO }
+    // 阶段建筑也需要凝晶；破境费用不含凝晶时仍须为项目补齐催化剂。
+    for (const project of policy.projects?.(state, derived) || []) {
+      const remaining = (project.count || 1) - E.countOf(state, project.id)
+      if (remaining <= 0) continue
+      const cost = E.buildingCost(state, project.id, remaining)
+      if (cost?.crystal) demand.crystal = moneyMax(demand.crystal, cost.crystal)
+    }
     // 元婴起可凝晶、但秘银提炼仍未开放；少量滚动补料，不把全程催化剂提前买满。
-    if (state.realm >= 5 && moneyGt(need.crystal || ZERO, state.resources.crystal || ZERO)) demand.mithril = moneyMax(demand.mithril, 2)
+    if (state.realm >= 5 && moneyGt(demand.crystal || ZERO, state.resources.crystal || ZERO)) demand.mithril = moneyMax(demand.mithril, 2)
     return Object.entries(demand).filter(([resource, target]) => moneyLt(state.resources[resource] || ZERO, target))
       .map(([resource, target]) => ({ resource, target, sect: importRoute(resource) })).filter(row => row.sect)
   }
@@ -556,16 +564,14 @@ export function createBot(state, derived, policy = {}) {
   }
 
   function act() {
-    if (derived.industrial && derived.autoCraftSpeedUnlocked) {
-      for (const id of derived.availableCrafts) if (derived.autoCraftSpeeds[id] !== 5) E.setAutoCraftSpeed(state, derived, id, 5)
-      const capacity = Object.values(derived.processingCapacity).reduce((sum, n) => sum + n, 0)
-      const energyReady = derived.energyCraftUnlocked && derived.processingPowerCapacity > 0 &&
-        moneyGt(state.resources.qiEnergy ?? ZERO,
-          moneyMax(100, state.settings.craftReserves?.qiEnergy ?? ZERO))
-      const overloadReady = moneyGt(derived.netQi, money(capacity).times(10).plus(20)) &&
+    if (state.upgrades.craftTempo || state.upgrades.energyApplication) {
+      const energyReady = state.upgrades.energyApplication &&
+        moneyGt(state.resources.qiEnergy ?? ZERO, moneyMax(100, state.settings.craftReserves?.qiEnergy ?? ZERO))
+      const overloadReady = state.upgrades.craftTempo && moneyGt(derived.netQi, money(20)) &&
         moneyGt(state.resources.qi ?? ZERO, (derived.max.qi ?? ZERO).times('0.3'))
-      for (const id of Object.keys(derived.processingCapacity)) {
-        const mode = energyReady ? 'energy' : overloadReady ? 'overload' : 'normal'
+      const mode = energyReady ? (state.upgrades.energyCore ? 'energyHigh' : 'energy')
+        : overloadReady ? 'overload' : 'normal'
+      for (const { id } of PROCESSING_STATIONS) {
         if ((state.settings.processingModes[id] || 'normal') !== mode) E.setProcessingMode(state, derived, id, mode)
       }
     }

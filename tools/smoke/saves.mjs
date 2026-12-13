@@ -46,6 +46,23 @@ export function saveSerialization({ ok, close, section }) {
   }
   {
     const state = createInitialState()
+    state.buildings = { communalHall: { count: 2 }, quietGarden: { count: 2, on: false }, livingCourt: { count: 1 } }
+    state.rebuild.buildings = { communalHall: 10, quietGarden: 10, livingCourt: 1 }
+    state.stats.buildingsBuilt = 5
+    state.resources.wood = E.money(200)
+    const migrated = parseImport(exportSave(state))
+    ok('旧档删除膳养堂与清幽园林，清除重建目标并同步计数', !migrated.buildings.communalHall &&
+      !migrated.buildings.quietGarden && !migrated.rebuild.buildings.communalHall &&
+      !migrated.rebuild.buildings.quietGarden && migrated.rebuild.buildings.livingCourt === 1 && migrated.stats.buildingsBuilt === 1)
+    const expected = { wood: '617.6', cutStone: '139.2', herb: '232', ironMortar: '14.28', plank: '19.04', immortalHerb: '23.8' }
+    ok('旧宜居建筑按原累计参考造价退款，超仓材料和小数保留', Object.entries(expected)
+      .every(([id, amount]) => migrated.resources[id].eq(amount) && migrated.peak[id].eq(amount) && migrated.seen[id]))
+    const reloaded = parseImport(exportSave(migrated))
+    ok('已迁移存档重新导入不重复退款或添加纪事', Object.entries(expected).every(([id, amount]) => reloaded.resources[id].eq(amount)) &&
+      reloaded.logSeq === migrated.logSeq && reloaded.log.length === migrated.log.length)
+  }
+  {
+    const state = createInitialState()
     state.resources.daoHeart = E.money('0.8')
     state.faithProgression.cultivation.realmDevotion = 3
     state.faithProgression.totalDaoHeart = E.money('7.8')

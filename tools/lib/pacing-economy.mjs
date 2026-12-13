@@ -112,11 +112,10 @@ export function measureSpecialization(seconds = 600) {
         state.craftProgress[recipeId] = E.ZERO
         state.settings.autoCraftOn = true
         state.autoCraft[recipeId] = true
-        state.settings.autoCraftSpeeds[recipeId] = 1
-        for (const station of Object.keys(derived.processingCapacity)) state.settings.processingModes[station] = 'normal'
+        state.settings.processingModes = {}
         E.recompute(state, derived)
         const plan = E.processingPlan(state, derived)[recipeId]
-        if (!plan || plan.work <= 0) throw Error(`专精实验无有效工位：${recipeId}`)
+        if (!plan?.copies.gt(0)) throw Error(`专精实验无法自动加工：${recipeId}`)
         const initialInputs = Object.fromEntries(Object.keys(craftCost(derived, recipe)).map(res => [res, state.resources[res]]))
         for (let t = 0; t < seconds; t += 5) {
           const dt = Math.min(5, seconds - t), startAt = now
@@ -124,9 +123,9 @@ export function measureSpecialization(seconds = 600) {
           E.tick(state, derived, dt, { startAt, events: false, cacheEconomy: true, economyDetails: false })
         }
         if (Object.values(state.resources).some(value => !value.isFinite() || value.isNegative())) throw Error('专精实验产生非法库存')
-        const timer = state.craftTimers[recipeId] || { made: 0, t: 0 }
-        return { efficiency: 1 + (derived.craftSpeedByRecipe[recipeId] || 0), work: plan.work,
-          output: E.moneyToNumber(state.resources[recipe.out]), batches: timer.made, partialProcessingSeconds: timer.t,
+        const timer = state.craftTimers[recipeId] || { made: 0, wait: 0 }
+        return { efficiency: 1 + (derived.craftSpeedByRecipe[recipeId] || 0), batchSize: plan.batch,
+          output: E.moneyToNumber(state.resources[recipe.out]), batches: timer.made, nextBatchSeconds: timer.wait,
           inputNetDecrease: Object.fromEntries(Object.entries(initialInputs).map(([res, amount]) =>
             [res, E.moneyToNumber(amount.minus(state.resources[res]))])), manual, paid: buy ? numbers(cost) : {} }
       }

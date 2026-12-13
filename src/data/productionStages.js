@@ -6,7 +6,7 @@ export const PRODUCTION_STAGES = {
   quarry: { name: '灵钻矿场', upgrades: ['veinInfuse'], cost: { cutStone: 200, steel: 10, mithril: 2, arrayBase: 6 }, priceRatio: 1.25, effects: { ratio: { rock: 0.35, ore: 0.1, stone: 0.1 } }, upkeepEnergy: 0.003 },
   ironFurnace: { name: '灵能冶铁炉', upgrades: ['spiritSmelting'], cost: { ironMortar: 12, steel: 10, mithril: 3, spiritTalisman: 4 }, priceRatio: 1.3, effects: { prod: { ore: 0.45 } }, upkeep: { rock: 0.6 }, upkeepEnergy: 0.008 },
   spiritQuarry: { name: '灵脉采掘井', upgrades: ['infuseTheory', 'mithrilArt'], cost: { ironMortar: 10, mithril: 5, crystal: 20, spiritTalisman: 4 }, priceRatio: 1.35, effects: {}, secondaryBase: 0.0045, upkeepEnergy: 0.004 },
-  herbGarden: { name: '灵能药圃', upgrades: ['spiritCultivation'], cost: { spiritMortar: 12, arrayBase: 6, spiritLiquid: 20, immortalHerb: 4 }, priceRatio: 1.25, effects: { ratio: { herb: 0.3 } }, nurseryCapacity: 2 / 3, upkeepEnergy: 0.003 },
+  herbGarden: { name: '灵能药圃', upgrades: ['spiritCultivation'], cost: { spiritMortar: 12, arrayBase: 6, spiritLiquid: 20, immortalHerb: 4 }, priceRatio: 1.25, effects: { ratio: { herb: 0.3 } }, upkeepEnergy: 0.003 },
 }
 
 const variants = Object.fromEntries(Object.entries(PRODUCTION_STAGES).map(([id, stage]) => {

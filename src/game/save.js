@@ -6,6 +6,7 @@ import { encodeMoneyFields } from './moneyFields'
 import { D7_RULESET } from '@/data/faith'
 import { STORAGE_PREFIX } from './deployment'
 import { CONFIG } from '@/data/config'
+import { CURRENT_VERSION } from '@/data/changelog'
 
 export { SAVE_VERSION, D7_RULESET }
 
@@ -26,6 +27,7 @@ export function serialize(state, now = Date.now()) {
   ]))
   copy.lastSaveAt = now
   copy.version = SAVE_VERSION
+  copy.appVersion = CURRENT_VERSION
   copy.ruleset = D7_RULESET
   return encodeMoneyFields(copy)
 }
@@ -114,6 +116,11 @@ export function parseImport(text) {
   return restoreSave(data, { allowRecovery: false })
 }
 
+export function saveVersionNotice(restored) {
+  const previous = restored?.__saveAppVersion
+  return previous && previous !== CURRENT_VERSION ? `版本更新 ${previous} → ${CURRENT_VERSION}` : ''
+}
+
 /**
  * 浏览器加载/导入使用 allowRecovery: false：结构冲突必须抛错并保留原档。
  * 默认 allowRecovery: true 仅保留给显式工具入口，此时未知版本或结构冲突只继承仙缘和道果。
@@ -127,7 +134,12 @@ export function restoreSave(data, { now = Date.now(), allowRecovery = true } = {
     }
     const version = Number.isInteger(data.version) ? data.version : 0
     const preferMembers = version >= 2 && Array.isArray(data.disciples?.members)
-    return normalizeState(data, { now, preferMembers })
+    const restored = normalizeState(data, { now, preferMembers })
+    // 来源版本仅供读档提示使用，不复制到运行中的游戏状态。
+    if (typeof data.appVersion === 'string' && /^v\d+(?:\.\d+)+$/.test(data.appVersion)) {
+      Object.defineProperty(restored, '__saveAppVersion', { value: data.appVersion })
+    }
+    return restored
   }
   // 浏览器加载/导入走 allowRecovery=false：结构冲突必须冒泡到读档失败保护，不能静默重开。
   if (!allowRecovery) return restoreStrict()

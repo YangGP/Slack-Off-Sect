@@ -27,7 +27,6 @@ export function longOfflineFixture(startAt = OFFLINE_FIXTURE_START) {
   // 道果是金额货币：必须构造 Decimal，写 Number 会让后续引擎运算拿到 Number。
   state.dao = money(1)
   state.settings.craftReservePercent = 0
-  state.settings.autoCraftSpeeds = { refineSteel: 5, drawTalisman: 5 }
   state.buildings = {
     hut: { count: 40, on: true },
     spiritField: { count: 100, on: true },

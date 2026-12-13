@@ -22,6 +22,10 @@ import * as karmashop from './karmashop.mjs'
 import * as samsara from './samsara.mjs'
 
 export const smokeChecks = [
+  automation.idleCraftAdvice,
+  automation.idleProtectionDetails,
+  economy.knowledgeIncomeFeedback,
+  buildings.knowledgeBuildingDiscount,
   catalog.dataIntegrity,
   samsara.samsaraLifecycle,
   startup.initialState,
@@ -51,11 +55,14 @@ export const smokeChecks = [
   research.researchUnlocks,
   catalog.resourceSourcesAndSinks,
   hunting.huntingLoop,
+  hunting.treasureHuntRegression,
   hunting.legacyMissionRegression,
   hunting.pinnedTeamRegression,
+  extensions.discipleCultivationRegression,
   extensions.discipleBudgetRegression,
   extensions.discipleFocusRegression,
   diplomacy.diplomacyTrade,
+  diplomacy.diplomacyRelationsRegression,
   power.particleChain,
   power.midgameReinvestment,
   power.immortalInvestmentFlow,

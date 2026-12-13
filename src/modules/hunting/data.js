@@ -19,8 +19,8 @@ export const HUNT = {
   TEAM_MAX: 5,
   MAX_ACTIVE_MISSIONS: 1,
   /** 成功率与增益上限 */
-  SUCCESS_FLOOR: 0.35,
-  SUCCESS_CAP: 0.99,
+  OVERFLOW_YIELD_CAP: 1,
+  CHARM_BONUS: 0.1,
   YIELD_BONUS_CAP: 1.0,
   /** 自动猎杀间隔（秒）：建议默认 60，可调 30～3600。 */
   AUTO_INTERVAL_DEFAULT: 60,
@@ -34,8 +34,9 @@ export const HUNT = {
  * 猎场。
  * - entryRealm / minDiscipleRealm / recommendRealm 沿用代码境界下标
  *   （凡体 0、引气 1、炼气 2、筑基 3、金丹 4、元婴 5、化神 6、炼虚 7…）
- * - baseYield / advancedYield 为「基准秒产」，同档骨皮同时按此产出
- * - advancedRatio 为进阶档最少占比（山麓无进阶档）
+ * - baseYield 为「基准秒产」，同档骨皮同时按此产出
+ * - advancedYield 为进阶掉落（基准秒产）：有效境界 e ≥ recommendRealm+1 的弟子
+ *   额外按此结算「精品」产出（量级控制在对应主产地 1/10 以下，山麓无进阶档）。
  */
 export const HUNT_FIELDS = [
   {
@@ -51,17 +52,21 @@ export const HUNT_FIELDS = [
     baseYield: { beastHide: 0.24, beastBone: 0.16, innerCore: 0.0005 },
     advancedYield: null,
   },
-  { id: 'deepwoods', name: '深山', entryRealm: 4, minDiscipleRealm: 3, recommendRealm: 4, baseDuration: 60, successBase: 0.85,
-    baseYield: { beastHide: 0.15, innerCore: 0.002, healingHerb: 0.01 }, injury: 0.03, desc: '内丹与疗养草较多；受伤暂不能再次猎杀，无死亡风险。' },
-  { id: 'forbidden', name: '禁地', entryRealm: 6, minDiscipleRealm: 4, recommendRealm: 6, baseDuration: 60, successBase: 0.8,
-    baseYield: { beastBone: 0.3, innerCore: 0.003, healingHerb: 0.03 }, injury: 0.05, desc: '常规培养补给产地；受伤暂不能再次猎杀，无死亡风险。' },
-  { id: 'spiritGarden', name: '灵兽苑', perk: 'hunt4', entryRealm: 6, minDiscipleRealm: 5, recommendRealm: 6, baseDuration: 60, successBase: 0.85,
-    baseYield: { spiritFur: 0.02, beastHide: 0.3, healingHerb: 0.02 }, injury: 0.03, desc: '高级宜居兽材的安全来源，适合长期经营。' },
-  { id: 'mysticValley', name: '玄灵谷', perk: 'hunt5', entryRealm: 8, minDiscipleRealm: 6, recommendRealm: 8, baseDuration: 60, successBase: 0.8,
-    baseYield: { spiritCore: 0.001, innerCore: 0.003, spiritFur: 0.01 }, injury: 0.06, desc: '高级培养内丹的安全来源，无死亡风险。' },
-  { id: 'ancientWilds', name: '荒古境', perk: 'hunt6', entryRealm: 9, minDiscipleRealm: 8, recommendRealm: 9, baseDuration: 60, successBase: 0.85,
-    baseYield: { spiritCore: 0.003, spiritFur: 0.04, healingHerb: 0.04 }, injury: 0.08, death: 0.0005,
-    desc: '高危：每名弟子每次猎杀0.05%死亡风险，死亡减免不生效；产物均有安全来源。' },
+  { id: 'deepwoods', name: '深山', entryRealm: 4, minDiscipleRealm: 3, recommendRealm: 4, baseDuration: 60, successBase: 0.8,
+    baseYield: { beastHide: 0.1575, innerCore: 0.0021, healingHerb: 0.0105 }, injury: 0.2, advancedYield: { spiritFur: 0.002 },
+    desc: '内丹与疗养草较多；有效境界达到元婴的弟子可采到少量灵绒（取弟子与宗门境界较低者）。受伤暂不能再次猎杀，无死亡风险。' },
+  { id: 'forbidden', name: '禁地', entryRealm: 6, minDiscipleRealm: 4, recommendRealm: 6, baseDuration: 60, successBase: 0.7,
+    baseYield: { beastBone: 0.33, innerCore: 0.0033, healingHerb: 0.033 }, injury: 0.4, advancedYield: { spiritFur: 0.002 },
+    desc: '常规培养补给产地；有效境界达到炼虚的弟子可采到少量灵绒（取弟子与宗门境界较低者）。受伤暂不能再次猎杀，无死亡风险。' },
+  { id: 'spiritGarden', name: '灵兽苑', perk: 'hunt4', entryRealm: 6, minDiscipleRealm: 5, recommendRealm: 6, baseDuration: 60, successBase: 0.6,
+    baseYield: { spiritFur: 0.026, beastHide: 0.39, healingHerb: 0.026 }, injury: 0.5, advancedYield: { spiritFur: 0.004 },
+    desc: '高级宜居兽材的来源，无死亡风险；有效境界达到炼虚的弟子可采到更多灵绒（取弟子与宗门境界较低者）。' },
+  { id: 'mysticValley', name: '玄灵谷', perk: 'hunt5', entryRealm: 8, minDiscipleRealm: 6, recommendRealm: 8, baseDuration: 60, successBase: 0.4,
+    baseYield: { spiritCore: 0.0016, innerCore: 0.0048, spiritFur: 0.016 }, injury: 0.7, advancedYield: { spiritCore: 0.0003 },
+    desc: '高级培养内丹的安全来源，无死亡风险；有效境界达到大乘的弟子可采到更多灵髓内丹（取弟子与宗门境界较低者）。' },
+  { id: 'ancientWilds', name: '荒古境', perk: 'hunt6', entryRealm: 9, minDiscipleRealm: 8, recommendRealm: 9, baseDuration: 60, successBase: 0.2,
+    baseYield: { spiritCore: 0.00735, spiritFur: 0.098, healingHerb: 0.098 }, injury: 0.9, death: 0.0005, advancedYield: { spiritCore: 0.004 },
+    desc: '高危：每名弟子每次猎杀0.05%死亡风险，死亡减免不生效；产物均有安全来源，有效境界达到渡劫的弟子可采到更多灵髓内丹（取弟子与宗门境界较低者）。' },
 ]
 
 export const HUNT_FIELD_MAP = Object.fromEntries(HUNT_FIELDS.map((f) => [f.id, f]))
@@ -76,11 +81,15 @@ export const DEFAULT_HUNT_FIELD = HUNT_FIELDS[0].id
 /** 资源：灵兽皮、灵兽骨（信符已抽成核心资源；禁区/深山材料待实现） */
 export const HUNT_RESOURCES = [
   ...[
-    ['innerCore', '内丹', '丹', '直接补指定弟子的本境修为，不能越境。'],
-    ['spiritCore', '灵髓内丹', '髓', '高级修为物品，仍受宗门境界上限限制。'],
+    ['innerCore', '内丹', '丹', '在猎杀页合成为兽元丹。'],
+    ['spiritCore', '灵髓内丹', '髓', '在猎杀页合成为灵髓丹。'],
+    ['beastEssencePill', '兽元丹', '元', '服用后补入本境修为，基础药效1800。'],
+    ['spiritMarrowPill', '灵髓丹', '髓', '服用后补入本境修为，基础药效43200。'],
     ['spiritFur', '灵绒', '绒', '高级起居陈设的建设与维护材料。'],
     ['healingHerb', '疗养草', '药', '可合成猎杀补给，降低受伤率。'],
-    ['huntSupply', '护身药散', '散', '启用补给后，每名出征弟子消耗一份，本次受伤概率减半；不降低死亡率。'],
+    ['huntSupply', '活力丹', '丹', '每趟消耗一份，全队受伤率减半；山麓跳过用药。'],
+    ['huntRecovery', '回复丹', '愈', '立即治好一名受伤弟子。'],
+    ['huntCharm', '猎神符', '符', '每趟消耗一份，全队成功率增加10个百分点。'],
   ].map(([id, name, glyph, desc]) => ({ id, name, glyph, desc, color: '#b3c78a', baseMax: Infinity, noProduction: true, module: 'hunting' })),
   {
     id: 'beastHide',
@@ -104,6 +113,9 @@ export const HUNT_RESOURCES = [
 
 /** 资源插回锚点：保持拆分前位于「灵草」之后 */
 export const HUNT_RESOURCE_ANCHOR = 'herb'
+
+export const HUNT_SIDEBAR_RESOURCES = ['warrant', ...HUNT_RESOURCES.map(resource => resource.id)]
+export const HUNT_SIDEBAR_DEFAULTS = new Set(['warrant', 'beastHide', 'beastBone', 'spiritFur'])
 
 /** 岗位：执符使（核心岗位，产信符供猎杀与外交共用；模块关闭时随目录项失效） */
 export const HUNT_JOBS = [
@@ -143,9 +155,9 @@ export const HUNT_BUILDINGS = [
     group: 'living',
     cost: { wood: 300, cutStone: 25, beastHide: 40, beastBone: 20 },
     priceRatio: 1.35,
-    desc: '以兽皮为壁、兽骨为架的保暖陈设。不增加住额，靠持续供给兽皮维持暖意。',
-    effects: { habitability: 4 },
-    upkeep: { beastHide: 0.1 },
+    desc: '以兽皮为壁、兽骨为架。每座宜居度+8，持续消耗灵兽皮，不增加住额。',
+    effects: { habitability: 8 },
+    upkeep: { beastHide: 0.02 },
     needs: { realm: 3, upgrades: ['quarryArt', 'wildHunting'], building: { id: 'logHouse', count: 1 } },
     module: 'hunting',
   },
@@ -157,10 +169,20 @@ export const HUNT_BUILDING_ORDER_ANCHOR = 'ancestorHall'
 /** 建筑分组：猎杀 */
 export const HUNT_BUILDING_GROUP = { id: 'hunt', name: '猎杀', hint: '执符堂、信符与兽材' }
 
-/** 配方：兽骨炼器 */
+export const HUNT_CULTIVATION_CRAFTS = [
+  { id: 'makeBeastEssencePill', name: '合成兽元丹', out: 'beastEssencePill', cost: { innerCore: 1 } },
+  { id: 'makeSpiritMarrowPill', name: '合成灵髓丹', out: 'spiritMarrowPill', cost: { spiritCore: 1 } },
+].map(recipe => ({ ...recipe, amount: 1, tier: 1, fixedYield: true, manualOnly: true, module: 'hunting' }))
+
+/** 配方：猎杀培养、猎杀补给与兽骨炼器 */
 export const HUNT_CRAFTS = [
-  { id: 'makeHuntSupply', name: '调配护身药散', out: 'huntSupply', amount: 1, tier: 1, cost: { healingHerb: 2, herb: 20 }, time: 5,
+  ...HUNT_CULTIVATION_CRAFTS,
+  { id: 'makeHuntSupply', name: '调配活力丹', out: 'huntSupply', amount: 1, tier: 1, cost: { healingHerb: 2, herb: 20 }, time: 5,
     needs: { realm: 4, upgrades: ['wildHunting'] }, desc: '减少本次猎杀受伤风险，不影响死亡风险。', module: 'hunting' },
+  { id: 'makeHuntRecovery', name: '调配回复丹', out: 'huntRecovery', amount: 1, tier: 1, cost: { healingHerb: 1, herb: 60 }, time: 5,
+    needs: { realm: 4, upgrades: ['wildHunting'] }, desc: '立即治好一名受伤弟子。', module: 'hunting' },
+  { id: 'makeHuntCharm', name: '绘制猎神符', out: 'huntCharm', amount: 1, tier: 1, cost: { talisman: 2, beastBone: 10 }, time: 5,
+    needs: { realm: 4, upgrades: ['beastMaterialArt'] }, desc: '整队猎杀成功率提高10个百分点。', module: 'hunting' },
   {
     id: 'forgeArtifactBone',
     name: '兽骨炼器',

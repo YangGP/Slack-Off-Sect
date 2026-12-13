@@ -32,33 +32,33 @@ try {
   assert.equal(rows('annihilationFurnace')[0].value, fmtRate(money('0.045')))
   state.buildings.warehouse = { count: 2, on: true }
   state.legacyStorage = { warehouse: { count: 1, storage: { wood: money(14000) } } }
-  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+15k')
+  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+15.00k')
   assert.equal(fmtEffectPercent(0.0015), '0.15%')
   assert.notEqual(fmtEffectPercent(1e-10), '0%')
   derived.buildingSupply.spiritLockArray = 0.01
   state.buildings.spiritLockArray = { count: 1, on: true }
   assert.equal(rows('spiritLockArray').find(row => row.label === '灵气 产出').total, '+0.15%')
-  state.buildings.quietGarden = { count: 1, on: true, power: 'energy' }
-  assert.equal(rows('quietGarden').find(row => row.label === '宜居度').total, '+22.40')
+  state.buildings.mansion = { count: 1, on: true, power: 'energy' }
+  assert.equal(rows('mansion').find(row => row.label === '宜居度').total, '+6.40')
   state.buildings.quarry = { count: 2, on: true }
   const oreRow = () => rows('quarry').find(row => row.label === '矿工 额外产出')
   assert.match(oreRow().value, /玄铁 \+0\.02\/秒·人（需《探矿术》）/)
-  assert.match(oreRow().total, /玄铁 \+0\/秒·人/)
+  assert.match(oreRow().total, /玄铁 \+0\.00\/秒·人/)
   state.upgrades.prospectStudy = true
   assert.equal(oreRow().total, oreRow().value)
   state.upgrades.earthEssence = true
-  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').value, '+5k')
-  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+19k')
+  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').value, '+2.50k')
+  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+16.50k')
   delete state.upgrades.earthEssence
   state.buildings.mountainArray = { count: 6, on: true }
   state.buildings.spiritLockArray = { count: 30, on: true }
   derived.buildingSupply.spiritLockArray = 1
-  assert.match(rows('mountainArray').find(row => row.label === '灾害损失').total, /^-80%/)
-  assert.match(rows('spiritLockArray').find(row => row.label === '弟子灵气消耗').total, /^-85%/)
+  assert.match(rows('mountainArray').find(row => row.label === '灾害损失').total, /^-80\.00%/)
+  assert.match(rows('spiritLockArray').find(row => row.label === '弟子灵气消耗').total, /^-85\.00%/)
   state.buildings.splitArray.on = false
-  assert.equal(rows('splitArray')[0].total, '0/秒')
+  assert.equal(rows('splitArray')[0].total, '0.00/秒')
   state.buildings.warehouse.on = false
-  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+15k')
+  assert.equal(rows('warehouse').find(row => row.label === '灵木 上限').total, '+15.00k')
   for (const meta of BUILDINGS) {
     // 天工坊通过配方前置开放合成，没有独立数值效果行。
     if (meta.id === 'heavenWorkshop') assert.deepEqual(describeBuildingEffects(meta, state, derived), [])
