@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { CHANGELOG, CURRENT_VERSION } from '@/data/changelog'
 import { actions } from '@/game/store'
+import HoverTip from './HoverTip.vue'
 
 const open = ref(false)
 const entry = ref(null)
@@ -28,9 +29,12 @@ async function close() {
 </script>
 
 <template>
-  <button ref="entry" class="changelog-entry" type="button" aria-haspopup="dialog" aria-controls="changelog-dialog" :aria-expanded="open" @click="show">
-    更新日志 <span class="dim">{{ CURRENT_VERSION }}</span>
-  </button>
+  <HoverTip title="更新说明">
+    <button ref="entry" class="changelog-entry" type="button" aria-haspopup="dialog" aria-controls="changelog-dialog" :aria-expanded="open" @click="show">
+      更新日志 {{ CURRENT_VERSION }}
+    </button>
+    <template #tip>查看历次版本变化。旧代存档需先导出备份并确认开始新宗门，同代存档按兼容规则读取。</template>
+  </HoverTip>
   <Teleport to="body">
     <div v-if="open" class="mask changelog-mask" @click.self="close" @keydown.esc.stop.prevent="close" @keydown.tab.prevent="cycleFocus">
       <section id="changelog-dialog" class="dialog changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelog-title">

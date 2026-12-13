@@ -188,7 +188,7 @@ const cultivationRows = computed(() => CULTIVATION.map(meta => {
             <button class="btn primary" :disabled="!attestReady" @click="doAttest">证心</button>
           </div>
           <p class="small dim faith-note">
-            <HoverTip label="道心阶梯" description="以累计证心定级（跨轮回保留、不消耗）：每级证心所得 +10%，护持上限 +2 个百分点。" /> 第 {{ daoTier }}/{{ DAO_HEART_TIER_THRESHOLDS.length }} 级，证心所得 ×{{ daoTierFactor.toFixed(1) }}<template v-if="daoTierNext !== null">；下一级需累计道心 {{ fmt(money(daoTierNext)) }}</template><template v-else>；已至最高级</template>。<template v-if="illuminationLearned && daoGuard > 0">道心护持：突破失败后身死概率 −{{ fmtPercent(daoGuard) }}（余额生效，不消耗）。</template><template v-else-if="illuminationLearned">道心护持已开启，余额生效、不消耗。</template><template v-else>研究《道心长明》后，道心余额将护持道体、降低突破失败后的身死概率。</template>
+            <HoverTip label="道心阶梯" description="以累计证心定级（跨轮回保留、不消耗）：每级证心所得 +10%，护持上限 +2 个百分点。" /> 第 {{ daoTier }}/{{ DAO_HEART_TIER_THRESHOLDS.length }} 级，证心所得 ×{{ daoTierFactor.toFixed(2) }}<template v-if="daoTierNext !== null">；下一级需累计道心 {{ fmt(money(daoTierNext)) }}</template><template v-else>；已至最高级</template>。<template v-if="illuminationLearned && daoGuard > 0">道心护持：突破失败后身死概率 −{{ fmtPercent(daoGuard) }}（余额生效，不消耗）。</template><template v-else-if="illuminationLearned">道心护持已开启，余额生效、不消耗。</template><template v-else>研究《道心长明》后，道心余额将护持道体、降低突破失败后的身死概率。</template>
           </p>
         </div>
       </div>

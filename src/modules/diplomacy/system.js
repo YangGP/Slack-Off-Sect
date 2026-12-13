@@ -5,6 +5,7 @@ import { isModuleEnabled } from '@/data/modules'
 import { recountDisciples } from '@/data/disciples'
 import { addResource, canAfford, payCost, pushLog, activeOf } from '@/game/systems/core'
 import { MONEY_INFINITY, ZERO, money, moneyAvailable, moneyGt, moneyMax, moneyMin, moneySubtract } from '@/game/decimal'
+import { fmtAmount } from '@/game/format'
 import { atLeast } from '@/game/numbers'
 
 /**
@@ -228,7 +229,7 @@ export function tradeWithSect(state, derived, sectId) {
     if (!isDiplomacyUnlocked(state)) return { ok: false, reason: '尚未与邻宗建立往来' }
     if (state.realm < (sect.realm || 3)) return { ok: false, reason: '尚未达到该宗互市境界' }
     const warrantCost = tradeWarrantCost(sect)
-    if (!atLeast(state.resources.warrant ?? ZERO, warrantCost)) return { ok: false, reason: `信符不足 ${warrantCost}` }
+    if (!atLeast(state.resources.warrant ?? ZERO, warrantCost)) return { ok: false, reason: `信符不足 ${fmtAmount(warrantCost)}` }
     if (!canAfford(state, sect.pays)) return { ok: false, reason: '材料不足' }
     const fixed = tradeGains(state, sect)
     const reward = fortuneRewards(state, derived, sect)
@@ -272,9 +273,9 @@ export function tradeWithSect(state, derived, sectId) {
       .filter(([, amount]) => amount.gt(0))
       .map(([res]) => {
         const total = [gains, sample, fortune, extra].reduce((sum, source) => sum.plus(source?.[res] ?? ZERO), ZERO)
-        return `${RESOURCE_MAP[res]?.name || res} ×${total}`
+        return `${RESOURCE_MAP[res]?.name || res} ×${fmtAmount(total)}`
       }).join('、')
-    pushLog(state, `与${sect.name}互市：消耗信符 ${warrantCost} 枚，${received ? '得 ' + received : '本次无回报入库'}。`, 'good')
+    pushLog(state, `与${sect.name}互市：消耗信符 ${fmtAmount(warrantCost)} 枚，${received ? '得 ' + received : '本次无回报入库'}。`, 'good')
 
     return { ok: true, gains, fortune, fortuneTriggered, sample, extra }
 

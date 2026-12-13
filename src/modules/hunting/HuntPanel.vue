@@ -49,15 +49,21 @@ const departCheck = computed(() => canDepart(state, derived, fieldId.value, team
 const cost = computed(() => huntCost(derived))
 const lastOutcome = computed(() => state.hunting.lastOutcome)
 const interval = computed(() => settings.value.autoIntervalSeconds || HUNT.AUTO_INTERVAL_DEFAULT)
-const intervalOptions = [60, 120, 300, 600].map(value => ({ value, label: `${value} 秒` }))
+const intervalOptions = computed(() => {
+  const presets = [60, 120, 300, 600].map(value => ({ value, label: '每 ' + value + ' 秒' }))
+  if (!presets.some(option => option.value === interval.value)) {
+    presets.push({ value: interval.value, label: '自定义' })
+  }
+  return presets
+})
 const remain = computed(() => Math.max(0, interval.value - (settings.value.elapsedSeconds || 0)))
 const expectedGainRows = computed(() => Object.entries(preview.value?.expectedGains || {})
   .map(([res, amount]) => ({ res, name: resourceName(res), text: fmtFixed(amount),
     bonus: fmtFixed(amount.minus(baselinePreview.value?.expectedGains?.[res] ?? ZERO)),
   })))
 const lastGainRows = computed(() => Object.entries(lastOutcome.value?.gains || {})
-  .map(([res, amount]) => ({ res, name: resourceName(res), text: fmtAmount(amount), positive: moneyGt(amount, ZERO) })))
-const lastGainAny = computed(() => lastGainRows.value.some(row => row.positive))
+  .filter(([, amount]) => moneyGt(amount, ZERO))
+  .map(([res, amount]) => ({ res, name: resourceName(res), text: fmtAmount(amount) })))
 const cultivationRecipes = computed(() => HUNT_CULTIVATION_CRAFTS.map(recipe => {
   const input = Object.keys(recipe.cost)[0]
   return { recipe, input, copies: maxCraftableMoney(state, derived, recipe.id) }
@@ -86,67 +92,67 @@ function setInterval(value) {
     <div class="box-head">
       <HoverTip label="妖兽猎杀"><template #tip>
           <p>猎场供宜居兽材、培养原料与猎杀补给。内丹可在本页合成培养品；受伤暂不能出征，但仍能自然修炼。</p>
-          <p>可选择有猎杀天赋的弟子参与，普通弟子自动补足至多 {{ HUNT.TEAM_MAX }} 人；每次消耗 {{ cost }} 枚信符，不占用岗位、不改变生产。</p>
+          <p>可选择有猎杀天赋的弟子参与，普通弟子自动补足至多 {{ HUNT.TEAM_MAX }} 人；每次消耗 {{ fmtAmount(cost) }} 枚信符，不占用岗位、不改变生产。</p>
           <p>自动重复按固定间隔执行；间隔只改变频率，不改变单次奖励。</p>
-          <p>外交互市也会消耗信符。</p>
+          <p>普通三猎场随境界开放，高级三猎场需道果资格。外交互市也会消耗信符。</p>
           <p>兽材按实际数量入库，受仓容限制。</p>
         </template></HoverTip>
-      <span class="hint">普通三猎场随境界开放，高级三猎场需道果资格</span>
+      <span class="hint">信符 {{ fmtStock(state.resources.warrant) }} · 每趟 {{ fmtAmount(cost) }}</span>
     </div>
     <div class="box-body">
-      <label v-if="unlocked" class="small hunt-supply"><input type="checkbox" :checked="settings.useSupply" @change="actions.huntSetSupply($event.target.checked)" /> <HoverTip label="使用活力丹" description="每趟一份，全队受伤率减半；山麓跳过用药。" /></label>
-      <label v-if="unlocked" class="small hunt-supply"><input type="checkbox" :checked="settings.useCharm" @change="actions.huntSetCharm($event.target.checked)" /> <HoverTip label="使用猎神符" description="每趟一份，全队成功率增加10个百分点。" /></label>
       <div v-if="!unlocked" class="empty">
         尚未开放猎杀：需掌握《山野猎法》，并启用执符堂（筑基期）。
       </div>
       <template v-else>
-        <div class="box-sub">猎场</div>
         <div class="hunt-fields">
           <button
             v-for="f in visibleFields"
             :key="f.id"
             class="btn"
             :class="{ primary: f.id === fieldId }"
+            :aria-pressed="f.id === fieldId"
             @click="selectField(f.id)"
           >
-            <HoverTip :label="f.name" :description="f.desc" />
-            <span class="dim">（宗门 ≥ {{ REALMS[f.entryRealm].name }}）</span>
+            <HoverTip :label="f.name" :description="f.desc + ' · 宗门需达到' + REALMS[f.entryRealm].name" />
           </button>
         </div>
 
-        <div class="box-sub"><HoverTip label="猎杀加成" description="仅列出有猎杀天赋的弟子。普通弟子自动补位，未勾选的加成弟子不参与。" />（已选 {{ selectedIds.length }} / {{ HUNT.TEAM_MAX }}）</div>
-        <div v-if="!members.length" class="small dim">暂无有猎杀加成的弟子，仍可由普通弟子猎杀。</div>
-        <div v-else class="hunt-members">
-          <label v-for="m in members" :key="m.id" class="hunt-member" :class="{ on: m.selected }">
-            <input type="checkbox" :checked="m.selected" :disabled="!m.selected && selectedIds.length >= HUNT.TEAM_MAX" @change="toggleMember(m.id)">
-            <span>{{ m.name }}</span>
-            <span class="dim">{{ REALMS[m.realm]?.name || '凡体' }}</span>
-            <span v-if="m.successBonus > 0">准头 +{{ fmtFixed(m.successBonus * 100, 0) }} 个百分点</span>
-            <span v-if="m.yieldBonus > 0">收获 +{{ fmtPercent(m.yieldBonus) }}</span>
-          </label>
+        <div class="hunt-supplies">
+          <label class="small hunt-supply"><input type="checkbox" :checked="settings.useSupply" @change="actions.huntSetSupply($event.target.checked)" /> <HoverTip label="使用活力丹" description="每趟一份，全队受伤率减半；山麓跳过用药。" /></label>
+          <label class="small hunt-supply"><input type="checkbox" :checked="settings.useCharm" @change="actions.huntSetCharm($event.target.checked)" /> <HoverTip label="使用猎神符" description="每趟一份，全队成功率增加10个百分点。" /></label>
         </div>
 
-        <div v-if="selectedRows.length" class="hunt-bonus-results">
-          <div v-for="row in selectedRows" :key="row.id" class="small">
-            {{ row.name }}：实际成功率 {{ fmtPercent(Math.min(1, row.p), 1) }} · 收获倍率 ×{{ fmtFixed(row.y * (1 + Math.min(HUNT.OVERFLOW_YIELD_CAP, Math.max(0, row.p - 1)))) }}
+        <details v-if="members.length" class="fold">
+          <summary>加成弟子 {{ selectedIds.length }} / {{ HUNT.TEAM_MAX }} · 普通弟子自动补位</summary>
+          <div class="hunt-members">
+            <label v-for="m in members" :key="m.id" class="hunt-member" :class="{ on: m.selected }">
+              <input type="checkbox" :checked="m.selected" :disabled="!m.selected && selectedIds.length >= HUNT.TEAM_MAX" @change="toggleMember(m.id)">
+              <span>{{ m.name }}</span>
+              <span class="dim">{{ REALMS[m.realm]?.name || '凡体' }}</span>
+              <span v-if="m.successBonus > 0">准头 +{{ fmtFixed(m.successBonus * 100) }} 个百分点</span>
+              <span v-if="m.yieldBonus > 0">收获 +{{ fmtPercent(m.yieldBonus) }}</span>
+            </label>
           </div>
-        </div>
+          <div v-if="selectedRows.length" class="hunt-bonus-results">
+            <div v-for="row in selectedRows" :key="row.id" class="small">
+              {{ row.name }}：实际成功率 {{ fmtPercent(Math.min(1, row.p)) }} · 收获倍率 ×{{ fmtFixed(row.y * (1 + Math.min(HUNT.OVERFLOW_YIELD_CAP, Math.max(0, row.p - 1)))) }}
+            </div>
+          </div>
+        </details>
+        <div v-else class="small dim">普通弟子自动组队</div>
 
         <table v-if="preview" class="grid">
           <tbody>
             <tr>
-              <td class="dim nowrap">参与人数</td>
-              <td class="num" colspan="3">{{ teamIds.length }} 人（加成弟子 {{ selectedIds.length }} 人，普通弟子 {{ teamIds.length - selectedIds.length }} 人）</td>
-            </tr>
-            <tr>
-              <td class="dim nowrap">单次费用</td>
-              <td class="num">{{ cost }} 信符<span v-if="teamIds.length && preview.supplies.vitality"> ＋ 活力丹 1</span><span v-if="teamIds.length && preview.supplies.charm"> ＋ 猎神符 1</span></td>
-              <td class="dim nowrap">预计成功</td>
-              <td class="num">{{ preview.expectedSuccess.toFixed(2) }} 人</td>
+              <td class="dim nowrap">本次出征</td>
+              <td class="num">{{ teamIds.length }} 人 · 预计成功 {{ preview.expectedSuccess.toFixed(2) }} 人
+                <span v-if="teamIds.length && preview.supplies.vitality"> · 活力丹 ×1</span>
+                <span v-if="teamIds.length && preview.supplies.charm"> · 猎神符 ×1</span>
+              </td>
             </tr>
             <tr>
               <td class="dim nowrap">期望收获</td>
-              <td class="num" colspan="3">
+              <td class="num">
                 <span v-for="row in expectedGainRows" :key="row.res" style="margin-right: 12px">
                   {{ row.name }} ≈ {{ row.text }}
                 </span>
@@ -157,7 +163,7 @@ function setInterval(value) {
               <td class="dim nowrap">
                 <HoverTip label="天赋额外收获"><template #tip>与相同阵容不计个人猎杀天赋时比较，已计入成功率溢出收益。</template></HoverTip>
               </td>
-              <td class="num" colspan="3">
+              <td class="num">
                 <span v-for="row in expectedGainRows" :key="row.res" style="margin-right: 12px">{{ row.name }} +{{ row.bonus }}</span>
               </td>
             </tr>
@@ -175,15 +181,28 @@ function setInterval(value) {
           </label>
         </div>
         <div v-if="settings.autoRepeat" class="hunt-autocfg">
-          <label class="small">每
-            <StableSelect label="自动猎杀间隔" :model-value="interval" :options="intervalOptions" @update:model-value="setInterval($event)" />
-            <input type="number" min="30" max="3600" step="30" :value="interval" style="width: 5.5em" @change="setInterval($event.target.value)">
-            猎杀一次
+          <StableSelect label="自动猎杀间隔" :model-value="interval" :options="intervalOptions" @update:model-value="setInterval($event)" />
+          <label class="small">自定间隔 <input type="number" aria-label="自定义猎杀间隔秒数" min="30" max="3600" step="30" :value="interval" style="width: 5.5em" @change="setInterval($event.target.value)"> 秒
           </label>
           <span class="small dim">下次约 {{ fmtTime(remain) }} 后</span>
         </div>
       </template>
     </div>
+  </div>
+
+  <div v-if="unlocked" class="box activity-panel hunt-history">
+    <div class="box-head">上次猎杀
+      <span v-if="lastOutcome && !lastOutcome.cancelled" class="hint">
+        {{ HUNT_FIELD_MAP[lastOutcome.fieldId]?.name || lastOutcome.fieldId }} · 成功 {{ lastOutcome.successCount }} / {{ lastOutcome.teamSize }} 人
+      </span>
+    </div>
+    <div v-if="!lastOutcome" class="empty">还没有猎杀记录。</div>
+    <div v-else-if="lastOutcome.cancelled" class="small dim">旧任务已迁移结算。</div>
+    <div v-else class="small hunt-gains">
+      <span v-for="row in lastGainRows" :key="row.res" class="good">{{ row.name }} ×{{ row.text }}</span>
+      <span v-if="!lastGainRows.length" class="dim">本轮无收获入库</span>
+    </div>
+    <div class="small dim">累计出征 {{ state.hunting.statistics.departures }} 次 · 完成 {{ state.hunting.statistics.completedMissions }} 次 · 成功 {{ state.hunting.statistics.successfulHunters }} 人次</div>
   </div>
 
   <div v-if="isHuntPageAvailable(state)" class="box activity-panel">
@@ -200,7 +219,7 @@ function setInterval(value) {
         </div>
       </div>
       <details>
-        <summary class="small">左侧资源栏显示</summary>
+        <summary class="small">资源栏显示设置</summary>
         <div class="hunt-material-options">
           <label v-for="id in HUNT_SIDEBAR_RESOURCES" :key="id" class="small hunt-supply">
             <input type="checkbox" :checked="state.ui.huntResourceVisibility[id] ?? HUNT_SIDEBAR_DEFAULTS.has(id)"
@@ -212,49 +231,16 @@ function setInterval(value) {
     </div>
   </div>
 
-  <div class="box activity-panel hunt-history" v-if="unlocked">
-    <div class="box-head">上次猎杀</div>
-    <div class="box-body">
-      <div v-if="!lastOutcome" class="empty">还没有猎杀记录。</div>
-      <template v-else-if="lastOutcome.cancelled">
-        <div class="small dim">旧任务已迁移结算。</div>
-      </template>
-      <template v-else>
-        <div class="small">
-          {{ HUNT_FIELD_MAP[lastOutcome.fieldId]?.name || lastOutcome.fieldId }} ·
-          队伍 {{ lastOutcome.teamSize }} 人，成功
-          <b :class="lastOutcome.successCount > 0 ? 'good' : 'bad'">{{ lastOutcome.successCount }}</b> 人
-        </div>
-        <table class="grid">
-          <tbody>
-            <tr>
-              <td class="dim nowrap">入库</td>
-              <td class="num">
-                <span v-for="row in lastGainRows" :key="row.res" style="margin-right: 12px">
-                  {{ row.name }} ×{{ row.text }}
-                </span>
-                <span v-if="!lastGainAny" class="dim">本轮无整数入库</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </template>
-      <div class="small dim" style="padding-top: 6px">
-        累计猎杀 {{ state.hunting.statistics.departures }} 次 ·
-        完成 {{ state.hunting.statistics.completedMissions }} 次 ·
-        猎杀成功 {{ state.hunting.statistics.successfulHunters }} 人次
-      </div>
-    </div>
-  </div>
 </template>
 
 <style scoped>
 .hunt-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px 0; }
-.hunt-fields .btn { margin: 0; padding: 5px 8px; text-align: left; font-weight: 400; }
+.hunt-fields .btn { min-height: 34px; margin: 0; padding: 5px 8px; font-weight: 400; }
 .hunt-fields .btn.primary { color: var(--link); border-color: var(--link); }
-.hunt-fields .btn > span { display: block; margin-top: 2px; font-size: 12px; }
+.hunt-panel .grid td.num span { display: inline-block; }
+.hunt-supplies, .hunt-gains { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 0; }
+.hunt-history .hint { margin: 0; font-weight: 400; }
 .hunt-supply, .hunt-repeat { display: inline-flex; align-items: baseline; gap: 4px; }
-.hunt-field-note { padding: 4px 0 8px; line-height: 1.6; }
 .hunt-autocfg { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 4px 0; }
 .hunt-members { display: flex; flex-direction: column; padding: 2px 0; }
 .hunt-member { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
@@ -263,12 +249,13 @@ function setInterval(value) {
 .hunt-bonus-results { display: grid; gap: 4px; padding: 6px 0; }
 .hunt-actions { display: flex; align-items: center; gap: 6px 12px; padding: 10px 0 4px; flex-wrap: wrap; }
 .hunt-materials, .hunt-material { display: grid; gap: 6px; }
-.hunt-material { padding: 4px 0; }
+.hunt-material { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 0; gap: 4px 12px; }
+.hunt-material-actions { margin-left: auto; }
 .hunt-material-actions, .hunt-material-options { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .hunt-material-options { padding-top: 6px; }
 @container content (max-width: 560px) {
   .hunt-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hunt-panel .grid tr { display: grid; grid-template-columns: 6em minmax(0, 1fr); }
+  .hunt-panel .grid tr { display: grid; grid-template-columns: 7em minmax(0, 1fr); }
 }
 @container content (max-width: 320px) {
   .hunt-fields { grid-template-columns: 1fr; }

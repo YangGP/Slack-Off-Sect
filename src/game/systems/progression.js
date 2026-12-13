@@ -7,6 +7,7 @@ import { realmBaseChance } from '@/data/disciples'
 import { gameRandom, gameNow } from '../context'
 import { resetForRebirth } from '../state'
 import { ONE, ZERO, money, moneyGt, moneyMax, moneyMin } from '../decimal'
+import { fmtAmount, fmtPercent } from '../format'
 import { RESOURCE_MAP } from '@/data/resources'
 import { FAITH_UPGRADE_MAP } from '@/data/faith'
 import { autoAssignTalentJobs } from './disciples'
@@ -129,7 +130,7 @@ export function breakthrough(state, derived, options = {}, random = () => gameRa
       if (preview.deathOnFailure > 0 && fate < preview.deathOnFailure) {
         const name = REALMS[state.realm].name
         resetForRebirth(state, preview.deathKarma, 'death')
-        pushLog(state, `自【${name}】冲关失败，身死道消，强制重开；本次仙缘保留 ${Math.round(preview.deathKeepRatio * 100)}%，获得 ${preview.deathKarma} 点。`, 'bad')
+        pushLog(state, `自【${name}】冲关失败，身死道消，强制重开；本次仙缘保留 ${fmtPercent(preview.deathKeepRatio)}，获得 ${fmtAmount(preview.deathKarma)} 点。`, 'bad')
       } else {
         const lost = []
         if (preview.tribulation) {
@@ -140,7 +141,7 @@ export function breakthrough(state, derived, options = {}, random = () => gameRa
             const amount = moneyMin(have, have.times(BREAKTHROUGH.stockLoss))
             if (moneyGt(amount, ZERO)) {
               payCost(state, { [res]: amount })
-              lost.push(`${RESOURCE_MAP[res].name} ${amount}`)
+              lost.push(`${RESOURCE_MAP[res].name} ${fmtAmount(amount)}`)
             }
           }
           const injury = { id: 'breakthroughInjury', name: '渡劫调养', mult: -BREAKTHROUGH.productionLoss,

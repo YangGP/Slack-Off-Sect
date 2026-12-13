@@ -26,12 +26,12 @@ const arrivalState = computed(() => {
       <div class="tip-section">当前效果</div>
       <div class="tip-row">
         <span class="k">全局产出</span>
-        <span class="v" :class="derived.habitabilityMult < 1 ? 'bad' : 'good'">×{{ derived.habitabilityMult.toFixed(2) }}（{{ derived.habitabilityMult >= 1 ? '+' : '' }}{{ fmtPercent(derived.habitabilityMult - 1, 1) }}）</span>
+        <span class="v" :class="derived.habitabilityMult < 1 ? 'bad' : 'good'">×{{ derived.habitabilityMult.toFixed(2) }}（{{ derived.habitabilityMult >= 1 ? '+' : '' }}{{ fmtPercent(derived.habitabilityMult - 1) }}）</span>
       </div>
       <div class="tip-row"><span class="k">弟子岗位</span><span class="v" :class="derived.discipleMult < 1 ? 'bad' : ''">×{{ derived.discipleMult.toFixed(2) }}{{ derived.discipleMult < 1 ? ' · 拥挤减产' : ' · 正常' }}</span></div>
       <div class="tip-row"><span class="k">弟子岗位综合倍率</span><span class="v">×{{ (derived.habitabilityMult * derived.discipleMult).toFixed(2) }}</span></div>
-      <div class="tip-row"><span class="k">弟子口粮减耗</span><span class="v good">−{{ fmtPercent(derived.habitabilityUpkeepReduction || 0, 1) }}（最多 −{{ fmtPercent(CONFIG.HABITABILITY_UPKEEP_CAP) }}）</span></div>
-      <div class="tip-row"><span class="k">弟子离开概率</span><span class="v" :class="derived.leaveChance > 0 ? 'bad' : ''">{{ fmtPercent(derived.leaveChance, 1) }} / {{ fmtTime(CONFIG.HABITABILITY_LEAVE_INTERVAL) }}</span></div>
+      <div class="tip-row"><span class="k">弟子口粮减耗</span><span class="v good">−{{ fmtPercent(derived.habitabilityUpkeepReduction || 0) }}（最多 −{{ fmtPercent(CONFIG.HABITABILITY_UPKEEP_CAP) }}）</span></div>
+      <div class="tip-row"><span class="k">弟子离开概率</span><span class="v" :class="derived.leaveChance > 0 ? 'bad' : ''">{{ fmtPercent(derived.leaveChance) }} / {{ fmtTime(CONFIG.HABITABILITY_LEAVE_INTERVAL) }}</span></div>
       <div class="tip-row"><span class="k">弟子前来</span><span class="v">{{ arrivalState }}</span></div>
       <div class="tip-section">宜居度来源</div>
       <div class="tip-row"><span class="k">基础</span><span class="v">{{ CONFIG.HABITABILITY_BASE }}</span></div>

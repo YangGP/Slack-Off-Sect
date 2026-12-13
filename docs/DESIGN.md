@@ -1,6 +1,6 @@
-# 游戏设计与当前规则（v0.427）
+# 游戏设计与当前规则（v0.428）
 
-更新：2026-12-11，v0.427。自动加工改为定时批量结算，内丹在猎杀页合成培养品，宜居建筑与兽材维护已调整。整局平衡待测量。设计目标见 [联合方案](REINCARNATION-PACING-PLAN.md)，分类见 [文档导航](README.md)，完整条目、费用与门槛见源码生成的 [TABLES](TABLES.md)，研究与加工见 [工艺专题](CRAFT-PROGRESSION.md)，后续工作见 [ROADMAP](ROADMAP.md)。
+更新于 2026-12-13，v0.428 精简顶栏、岗位与猎杀界面，增加资源筛选和建筑、配方、研究搜索。经济金额显示两位小数，实际结算沿用 Decimal 的 40 位有效数字。整局平衡待测量。设计目标见 [联合方案](REINCARNATION-PACING-PLAN.md)，分类见 [文档导航](README.md)，完整条目、费用与门槛见源码生成的 [TABLES](TABLES.md)，研究与加工见 [工艺专题](CRAFT-PROGRESSION.md)，后续工作见 [ROADMAP](ROADMAP.md)。
 
 ## 1. 定位与设计目标
 

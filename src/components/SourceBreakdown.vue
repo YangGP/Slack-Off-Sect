@@ -8,7 +8,7 @@ import { state, derived } from '@/game/store'
 import { CRAFTS } from '@/data/crafts'
 import { isCraftUnlocked, resourceFlow, reactorAppliesTo, knowledgeFeedback } from '@/game/engine'
 import { RESOURCE_MAP } from '@/data/resources'
-import { fmt, fmtRate, fmtTime } from '@/game/format'
+import { fmt, fmtPercent, fmtRate, fmtTime } from '@/game/format'
 import { MONEY_INFINITY, ONE, ZERO, money, moneyToNumber, moneyToRatio } from '@/game/decimal'
 
 const props = defineProps({
@@ -27,7 +27,7 @@ const net = computed(() => flow.value.net)
 const netNegative = computed(() => net.value.isNegative())
 const max = computed(() => derived.max[props.resId] ?? MONEY_INFINITY)
 const amount = computed(() => state.resources[props.resId] ?? ZERO)
-const karmaStorageText = computed(() => `${(moneyToNumber(derived.karmaStorageMult.minus(1)) * 100).toFixed(1).replace(/\.0$/, '')}%`)
+const karmaStorageText = computed(() => fmtPercent(moneyToNumber(derived.karmaStorageMult.minus(1))))
 /** 仙缘仓储倍率是金额域的无界倍率：正负比较留在 Decimal 域 */
 const karmaStorageActive = computed(() => derived.karmaStorageMult.gt(1))
 const factor = computed(() => derived.sourceFactor?.[props.resId] ?? ONE)

@@ -5,7 +5,7 @@
  * 价格使用紧凑写法：够就写需求，不够写「现有/需求」并标红。
  * 修真条目写「参悟」，法宝写「炼成」—— 一个是研究，一个是器物。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { state, derived, view, actions, highlightCost, clearHighlight } from '@/game/store'
 import { canAfford, refineCost, treasureLevel, treasureMult, isProgressionVisible, isCostRevealed, researchCost } from '@/game/engine'
 import { describeEffects, describeNeeds, scaleEffectsBy } from '@/game/effectsText'
@@ -38,11 +38,24 @@ const availableIds = computed(() => {
   if (props.kind === 'treasure') return view.researchableTreasures.value
   return view.researchableCultivation.value
 })
-const researchedIds = computed(() => {
-  if (props.kind === 'technique') return view.researchedSkills.value
-  if (props.kind === 'treasure') return view.researchedTreasures.value
-  return view.researchedCultivation.value
+const search = ref('')
+const readyOnly = ref(false)
+// 名称未命中时把匹配的说明片段放在结果旁，方便区分同类效果。
+const excerpts = computed(() => {
+  const result = new Map()
+  if (!search.value) return result
+  for (const u of props.list) {
+    if (u.name.includes(search.value)) continue
+    const text = [u.desc, u.effectDesc].find(value => value?.includes(search.value))
+    if (!text) continue
+    const start = Math.max(0, text.indexOf(search.value) - 8)
+    const end = start + search.value.length + 18
+    result.set(u.id, (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''))
+  }
+  return result
 })
+const matching = computed(() => !search.value ? props.list
+  : props.list.filter(u => u.name.includes(search.value) || excerpts.value.has(u.id)))
 
 // 仓容只影响列表分组；已有库存能支付时仍允许参悟。仓容与存量都是金额，比较留在 Decimal 域。
 const capacityReady = (u) => {
@@ -50,7 +63,7 @@ const capacityReady = (u) => {
   const cost = money(researchCost(state, u)?.insight ?? ZERO)
   return moneyGte(moneyMax(derived.max.insight ?? ZERO, state.resources.insight ?? ZERO), cost)
 }
-const capacityLocked = computed(() => props.list
+const capacityLocked = computed(() => matching.value
   .filter((u) => availableIds.value.includes(u.id) && isCostRevealed(state, researchCost(state, u)) && !capacityReady(u))
   .sort((a, b) => money(a.cost.insight).cmp(money(b.cost.insight))).map(u => ({ ...u, cost: researchCost(state, u) })))
 
@@ -81,18 +94,19 @@ function rowLeave(ev) {
 /** 各列表都按数据文件的书写顺序展示：想调整顺序直接重排数据即可。 */
 const available = computed(() =>
   availableIds.value
-    .map((id) => props.list.find((u) => u.id === id))
+    .map((id) => matching.value.find((u) => u.id === id))
     .filter(Boolean)
     .filter((u) => isCostRevealed(state, researchCost(state, u)))
     .filter(capacityReady)
     .map((u) => ({
       meta: { ...u, cost: researchCost(state, u) },
       affordable: canAfford(state, researchCost(state, u)),
-    })),
+    }))
+    .filter(item => !readyOnly.value || item.affordable),
 )
 
 const locked = computed(() =>
-  props.list
+  matching.value
     .filter((u) => !state.upgrades[u.id] && !availableIds.value.includes(u.id))
     .filter((u) => isProgressionVisible(state, u.needs, researchCost(state, u)))
     .map((u) => ({
@@ -101,11 +115,11 @@ const locked = computed(() =>
     })),
 )
 
-const researched = computed(() => props.list.filter((u) => state.upgrades[u.id] && u.kind !== 'treasure'))
+const researched = computed(() => matching.value.filter((u) => state.upgrades[u.id] && u.kind !== 'treasure'))
 
 /** 已炼成、可继续祭炼的法宝（只有法宝能祭炼） */
 const forged = computed(() =>
-  props.list
+  matching.value
     .filter((u) => u.kind === 'treasure' && state.upgrades[u.id])
     .map((u) => {
       const cost = refineCost(state, u.id)
@@ -132,8 +146,12 @@ const forged = computed(() =>
           effects: describeEffects(unlock.effects || {}),
         })),
       }
-    }),
+    })
+    .filter(item => !readyOnly.value || item.affordable),
 )
+
+const resultCount = computed(() => available.value.length + forged.value.length +
+  (readyOnly.value ? 0 : capacityLocked.value.length + locked.value.length + researched.value.length))
 
 /** 花费列只写「需要多少」；排版与建筑（宗门）的悬停提示完全一致 */
 function costText(res, amount) {
@@ -151,7 +169,10 @@ function kindName(meta) {
 <template>
   <div class="box" :data-upgrade-kind="kind">
     <div class="box-head">
-      <HoverTip :label="title"><template #tip><p>{{ hint }}</p><p v-if="note">{{ note }}</p></template></HoverTip><span class="hint">已参悟 {{ researched.length + forged.length }}</span>
+      <HoverTip :label="title"><template #tip><p>{{ hint }}</p><p v-if="note">{{ note }}</p></template></HoverTip>
+      <label class="sw"><input v-model="readyOnly" type="checkbox">只看材料齐备</label>
+      <input v-model.trim="search" class="panel-search" type="search" :aria-label="'搜索' + title"
+        placeholder="查名称或说明" @keydown.esc="search = ''">
     </div>
     <div class="box-body">
       <div v-if="filters.length" class="filters">
@@ -164,7 +185,7 @@ function kindName(meta) {
       </div>
 
       <!-- 已炼成的法宝：可以反复祭炼，每级效果 +30%、花费 ×1.7 递增 -->
-      <details v-if="forged.length" class="fold">
+      <details v-if="forged.length" class="fold" :open="readyOnly || !!search">
         <summary>已炼成的法宝（{{ forged.length }} 件）</summary>
       <table class="grid upgrade-table">
         <colgroup><col class="upgrade-name" /><col /><col class="upgrade-action" /></colgroup>
@@ -184,6 +205,7 @@ function kindName(meta) {
           >
             <td class="nowrap">
               <span :class="{ bad: costBlocked(state, derived, item.cost) }">{{ item.meta.name }}</span><span v-if="costBlocked(state, derived, item.cost)" class="cap-star" title="费用超过仓容上限，需先扩仓">*</span> <span class="small dim">法宝 · Lv.{{ item.level }} ×{{ item.mult.toFixed(2) }}</span>
+              <small v-if="excerpts.has(item.meta.id)" class="excerpt">{{ excerpts.get(item.meta.id) }}</small>
               <span v-if="item.upkeep.length" class="small dim"> · {{ state.upgradeEnabled[item.meta.id] === false ? '已停用' : item.supply > 0 ? `供能 ${Math.round(item.supply * 100)}%` : '缺灵能停效' }}</span>
             </td>
             <td class="cost nowrap">
@@ -267,12 +289,13 @@ function kindName(meta) {
           <tr v-for="item in available" :key="item.meta.id" @mouseenter="rowEnter($event, item.meta)" @mouseleave="rowLeave($event)">
             <td class="nowrap">
               <span :class="{ bad: costBlocked(state, derived, item.meta.cost) }">{{ item.meta.name }}</span><span v-if="costBlocked(state, derived, item.meta.cost)" class="cap-star" title="费用超过仓容上限，需先扩仓">*</span>
+              <small v-if="excerpts.has(item.meta.id)" class="excerpt">{{ excerpts.get(item.meta.id) }}</small>
               <span v-if="item.meta.kind === 'treasure'" class="small dim">法宝</span>
             </td>
             <!-- 技艺页展示效果，修真页展示花费；完整费用保留在悬停提示中。 -->
             <td class="cost nowrap">
               <HoverTip :width="380" anchor="tr">
-                <span class="cost-line">
+                <span class="cost-line" tabindex="0" :aria-label="item.meta.name + '费用与效果'">
                   <span v-if="kind !== 'cultivation'">{{ effectLine(item.meta, describeEffects) || '—' }}</span>
                   <template v-else>
                   <span
@@ -311,34 +334,37 @@ function kindName(meta) {
           </tr>
         </tbody>
       </table>
-      <div v-else class="empty">暂时没有可参悟的条目，建设对应产业、推进研究或扩充灵机上限后会逐步开放。</div>
+      <div v-if="!resultCount && (readyOnly || search)" class="empty">
+        没有符合条件的条目。<button class="text-action" @click="search = ''; readyOnly = false">查看全部</button>
+      </div>
+      <div v-else-if="!available.length && !forged.length && !search" class="empty">暂无新条目。建设产业、推进研究或扩充灵机上限后逐步开放。</div>
 
-      <details class="fold" v-if="capacityLocked.length">
+      <details class="fold" v-if="!readyOnly && capacityLocked.length" :open="!!search">
         <summary>需扩充灵机上限（{{ capacityLocked.length }} 条）</summary>
         <div class="small dim">扩建藏经阁、典籍库、讲经堂等设施，或参悟灵机仓容技艺。</div>
         <table class="grid">
           <tbody>
             <tr v-for="item in capacityLocked" :key="item.id">
-              <td class="nowrap dim">{{ item.name }}</td>
+              <td>{{ item.name }}<small v-if="excerpts.has(item.id)" class="excerpt">{{ excerpts.get(item.id) }}</small></td>
               <td class="small dim">灵机上限 {{ fmtCost(derived.max.insight) }} / 需要 {{ fmtCost(item.cost.insight) }}</td>
             </tr>
           </tbody>
         </table>
       </details>
 
-      <details class="fold" v-if="locked.length">
+      <details class="fold" v-if="!readyOnly && locked.length" :open="!!search">
         <summary>下一步（{{ locked.length }} 条，条件达成后开放）</summary>
         <table class="grid">
           <tbody>
             <tr v-for="item in locked" :key="item.meta.id">
-              <td class="nowrap dim">{{ item.meta.name }}</td>
+              <td>{{ item.meta.name }}<small v-if="excerpts.has(item.meta.id)" class="excerpt">{{ excerpts.get(item.meta.id) }}</small></td>
               <td class="small dim">{{ item.needs }}</td>
             </tr>
           </tbody>
         </table>
       </details>
 
-      <details class="fold" v-if="researched.length">
+      <details class="fold" v-if="!readyOnly && researched.length" :open="!!search">
         <summary>已参悟（{{ researched.length }} 条）</summary>
         <table class="grid" style="padding-top: 4px">
           <tbody>
@@ -363,7 +389,10 @@ function kindName(meta) {
                   </template>
                 </HoverTip>
               </td>
-              <td class="small">{{ effectLine(item, describeEffects) || '—' }}</td>
+              <td class="small">
+                {{ effectLine(item, describeEffects) || '—' }}
+                <small v-if="excerpts.has(item.id)" class="excerpt">{{ excerpts.get(item.id) }}</small>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -373,6 +402,9 @@ function kindName(meta) {
 </template>
 
 <style scoped>
+.excerpt { display: block; color: var(--dim); overflow-wrap: anywhere; font-size: 13px; }
+.box-head { align-items: center; }
+.box-head .sw { font-weight: normal; margin: 0 0 0 8px; }
 .upgrade-table {
   table-layout: fixed;
 }

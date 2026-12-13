@@ -1,14 +1,13 @@
 <script setup>
 import { SECT_STORY } from '@/data/narrative'
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { state, derived, view, ui, actions, toast } from '@/game/store'
 import { fmtCost, fmtAmount, fmtPercent, fmtTime } from '@/game/format'
-import { enough } from '@/game/pricing'
+import { costCapBlocked, enough } from '@/game/pricing'
 import { resourceName } from '@/data/resources'
-import { moneyIsPositive } from '@/game/decimal'
+import { money, moneyIsPositive, ZERO } from '@/game/decimal'
 import { breakthroughPreview, canAfford, idleDisciples, nextArrivalIn } from '@/game/engine'
 import { REALMS } from '@/data/realms'
-import { CURRENT_VERSION } from '@/data/changelog'
 import { IS_DEV_PREVIEW } from '@/game/deployment'
 import { isModuleEnabled } from '@/data/modules'
 import { MODULE_UI } from '@/modules/uiRegistry'
@@ -71,15 +70,32 @@ const panels = computed(() => {
 })
 
 const activePanel = computed(() => ui.debug && ui.debugPage ? DebugPanel : panels.value[state.ui.tab] || SectPanel)
+// 窄屏切换侧栏时保留面板实例和未提交的输入。
+const pane = ref('main')
+const panel = ref(null)
+watch(activePanel, () => {
+  pane.value = 'main'
+  if (panel.value) panel.value.scrollTop = 0
+})
+function visit(tab) {
+  pane.value = 'main'
+  actions.setTab(tab)
+}
 const idle = computed(() => idleDisciples(state))
 const nextRealm = computed(() => REALMS[state.realm + 1] || null)
 // 顶栏仅预览未选额外护道材料的方案，不读取境界面板内的临时选择。
 const breakthroughSummary = computed(() => nextRealm.value ? breakthroughPreview(state, derived, {}) : null)
 const breakthroughReady = computed(() => breakthroughSummary.value ? canAfford(state, breakthroughSummary.value.cost) : false)
+const materials = computed(() => Object.entries(breakthroughSummary.value?.cost || {}).map(([id, cost]) => ({
+  id, name: resourceName(id), cost,
+  ready: enough(state, id, cost),
+  blocked: costCapBlocked(state, derived, id, cost),
+  gap: money(cost).minus(state.resources[id] ?? ZERO),
+})))
 const karmaPositive = computed(() => moneyIsPositive(state.karma))
 /** 有空房时顶栏显示「下一位弟子还有多久」 */
 const waitNext = computed(() => nextArrivalIn(state, derived))
-// 最近一次操作提示，4 秒后自行消失（不弹气泡，只在状态行显示一行字）
+// 最近一次操作提示，4 秒后自行消失。
 const status = computed(() => ui.toast?.text || '')
 /** 离线进度是有界比例（Number），取整只在脚本里做 */
 const offlinePercent = computed(() => Math.floor(ui.offlineProgress.percent))
@@ -312,80 +328,85 @@ function downloadLegacy() {
       </div>
     </div>
   </div>
-  <div class="wrap" :inert="!!ui.rulesetBlock || ui.offlineLoading || analyticsDialogOpen || !!ui.eventModal" :aria-busy="ui.offlineLoading">
+  <div class="wrap" :inert="!!ui.rulesetBlock || ui.offlineLoading || analyticsDialogOpen || !!ui.eventModal || ui.changelogOpen" :aria-busy="ui.offlineLoading">
     <div v-if="ui.saveLoadError" class="update-notice bad" role="alert">
       <strong>本地存档读取失败，游戏与保存已暂停，原存档未被覆盖。</strong>
       <span>请在设置中导入有效备份。错误：{{ ui.saveLoadError }}</span>
     </div>
     <div v-if="ui.saveRecoveryNotice" class="update-notice" role="status">{{ ui.saveRecoveryNotice }}</div>
-    <div class="title-line">
-      <HoverTip label="摸鱼宗门" :description="SECT_STORY.vow" /><span class="sub">Slack Off Sect</span>
+    <header class="title-line">
+      <HoverTip label="摸鱼宗门" :description="SECT_STORY.vow" />
       <span v-if="IS_DEV_PREVIEW" class="small warn">开发预览版 · dev1</span>
-      <a class="github-link" href="https://github.com/YangGP/Slack-Off-Sect" target="_blank" rel="noopener noreferrer" aria-label="在新标签页打开项目 GitHub 仓库">GitHub ↗</a>
-    </div>
+      <div class="stat-group">
+        <button class="text-action" @click="visit('disciples')">弟子 <b>{{ state.disciples.total }}/{{ derived.maxDisciples }}</b></button>
+        <span v-if="waitNext !== null">下一位 {{ fmtTime(waitNext) }}</span>
+        <button v-if="idle > 0" class="text-action warn" @click="visit('jobs')">闲散 {{ idle }} · 分工</button>
+        <HabitabilityTip />
+        <span v-if="derived.discipleMult < 1" class="bad">弟子产出减半</span>
+        <span v-if="derived.leaveChance > 0" class="bad">有离开风险</span>
+        <span>全局 <b>×{{ derived.globalMult.toFixed(2) }}</b></span>
+        <span v-if="karmaPositive">仙缘 <b>{{ fmtAmount(state.karma) }}</b></span>
+      </div>
+      <div class="title-tools">
+        <span class="play-time">挂机 {{ fmtTime(state.stats.playTime) }}</span>
+        <ChangelogModal />
+        <a class="github-link" href="https://github.com/YangGP/Slack-Off-Sect" target="_blank" rel="noopener noreferrer" aria-label="在新标签页打开项目 GitHub 仓库">GitHub ↗</a>
+      </div>
+    </header>
 
     <div v-if="IS_DEV_PREVIEW" class="update-notice" role="note" aria-label="开发预览提示">
       开发预览版使用独立存档，可能随开发调整规则；游玩数据采集已关闭。
     </div>
-    <div class="update-notice" role="note" aria-label="版本更新提示">
-      <HoverTip :label="`${CURRENT_VERSION} · 更新说明`"><template #tip><p>资源产出、建筑造价与修真解锁已大幅调整。旧代存档需先导出备份并确认开始新宗门；同代存档按现有兼容规则读取。</p></template></HoverTip>
-      <button class="btn" type="button" @click="actions.setTab('realm')">前往境界</button>
-    </div>
-
     <div class="stat-line">
-      <div class="stat-group stat-breakthrough">
-        <span>境界 <b>{{ view.realmName.value }}</b><template v-if="nextRealm"> → <b>{{ nextRealm.name }}</b></template></span>
-        <template v-if="breakthroughSummary">
-          <span class="stat-materials">
-            <HoverTip :width="380">
-              <span class="tip-label" tabindex="0">基础材料 <b :class="breakthroughReady ? 'good' : 'warn'">{{ breakthroughReady ? '已备齐' : '待备齐' }}</b></span>
-              <template #tip>未选额外护道材料，最终方案在境界页查看。材料备齐仅表示能够支付基础费用；不足的材料标红。</template>
-            </HoverTip>
-            <span v-for="(amount, res) in breakthroughSummary.cost" :key="res" :class="{ bad: !enough(state, res, amount) }">
-              {{ resourceName(res) }} <b>{{ fmtCost(amount) }}</b>
-            </span>
-          </span>
+      <button class="realm-link" @click="visit('realm')">
+        {{ view.realmName.value }}<template v-if="nextRealm"> → {{ nextRealm.name }}</template>
+        <span>{{ nextRealm ? '查看突破' : '前往境界' }} ›</span>
+      </button>
+      <template v-if="breakthroughSummary">
+        <div class="stat-materials">
+          <HoverTip title="基础材料" :width="340">
+            <span class="tip-label" tabindex="0" :class="breakthroughReady ? 'good' : 'warn'">{{ breakthroughReady ? '材料已备齐' : '待备齐' }}</span>
+            <template #tip>
+              <div v-for="row in materials" :key="row.id" class="tip-row">
+                <span>{{ row.name }}</span>
+                <span :class="{ bad: !row.ready }">{{ fmtAmount(state.resources[row.id]) }} / {{ fmtCost(row.cost) }}{{ row.blocked ? ' · 需扩仓' : '' }}</span>
+              </div>
+              <p>按基础费用预览，护道材料在境界页选择。</p>
+            </template>
+          </HoverTip>
+          <template v-for="row in materials" :key="row.id">
+            <span v-if="!row.ready" class="bad">{{ row.name }}{{ row.blocked ? '需扩仓至' : '差' }} {{ row.blocked ? fmtCost(row.cost) : fmtAmount(row.gap) }}</span>
+          </template>
+        </div>
+        <div class="stat-risk">
           <span>未选护道成功率 <b>{{ fmtPercent(breakthroughSummary.chance) }}</b></span>
-          <span v-if="breakthroughSummary.deathRisk > 0" class="bad">本次身死概率 <b>{{ fmtPercent(breakthroughSummary.deathRisk, breakthroughSummary.deathRisk < 0.01 ? 2 : 1) }}</b></span>
-          <span v-if="breakthroughSummary.regressionRisk > 0" class="bad">本次退境概率 <b>{{ fmtPercent(breakthroughSummary.regressionRisk, breakthroughSummary.regressionRisk < 0.01 ? 2 : 1) }}</b></span>
-        </template>
-        <span v-else>已至此界尽头</span>
-        <button class="btn" type="button" @click="actions.setTab('realm')">{{ nextRealm ? '查看突破' : '前往境界' }}</button>
-      </div>
-      <div class="stat-group">
-        <span>弟子 <b>{{ state.disciples.total }}/{{ derived.maxDisciples }}</b><span v-if="waitNext !== null">（下一位 {{ fmtTime(waitNext) }}）</span></span>
-        <span v-if="idle > 0">闲散 <b class="warn">{{ idle }}</b></span>
-        <span>
-          <HabitabilityTip />
-          <span v-if="derived.discipleMult < 1" class="bad">（弟子产出减半）</span>
-          <span v-if="derived.leaveChance > 0" class="bad">（有离开风险）</span>
-        </span>
-        <span>全局 <b>×{{ derived.globalMult.toFixed(2) }}</b>（加成 +{{ fmtPercent(derived.ratioAll) }}）</span>
-        <span v-if="karmaPositive">仙缘 <b>{{ fmtAmount(state.karma) }}</b></span>
-        <span>挂机 <b>{{ fmtTime(state.stats.playTime) }}</b></span>
-      </div>
+          <span v-if="breakthroughSummary.deathRisk > 0" class="bad">身死 {{ fmtPercent(breakthroughSummary.deathRisk) }}</span>
+          <span v-if="breakthroughSummary.regressionRisk > 0" class="bad">退境 {{ fmtPercent(breakthroughSummary.regressionRisk) }}</span>
+        </div>
+      </template>
+      <span v-else>已至此界尽头</span>
     </div>
 
-    <div class="status-line">{{ status }}</div>
+    <div class="status-line" role="status" :data-kind="ui.toast?.kind">{{ status }}</div>
 
-    <TabNav />
+    <TabNav v-model:pane="pane" />
 
-    <div class="cols">
+    <div class="cols" :data-pane="pane">
       <!-- 左列：资源明细与常用快捷；完整操作在炼制页 -->
-      <aside class="left">
+      <aside class="left" aria-label="资源与快捷炼制">
         <ResourcePanel />
-        <CraftPanel compact />
+        <CraftPanel compact @open-full="pane = 'main'" />
       </aside>
 
       <!-- 中列：唯一的一层边框容器，建筑网格/面板从顶部直接开始 -->
       <main class="main">
-        <div class="panel" :class="{ 'panel-craft': !(ui.debug && ui.debugPage) && state.ui.tab === 'craft' }">
+        <div ref="panel" class="panel" :class="{ 'panel-craft': !(ui.debug && ui.debugPage) && state.ui.tab === 'craft' }">
           <component :is="activePanel" />
         </div>
       </main>
 
       <!-- 右列：天象 + 历法 + 累计 + 宗门纪事 -->
-      <aside class="right">
+      <aside class="right" aria-label="历法与纪事">
         <BuffBar />
         <CalendarPanel />
         <TotalsPanel />
@@ -395,7 +416,6 @@ function downloadLegacy() {
 
     <OfflineModal />
   </div>
-  <ChangelogModal />
   <AnalyticsModal />
   <EventModal />
 </template>

@@ -9,8 +9,8 @@ import { state, derived, view, actions, highlightCost, clearHighlight } from '@/
 import { buildingCost, buildingDiscounts, canAfford, buildingBoostAvailable, buildingMeta, productionStageReady } from '@/game/engine'
 import { describeBuildingEffects } from '@/game/effectsText'
 import { fmt, fmtRate, fmtAmount, fmtEffectPercent } from '@/game/format'
-import { money } from '@/game/decimal'
-import { costBlocked } from '@/game/pricing'
+import { money, ZERO } from '@/game/decimal'
+import { costCapBlocked, enough } from '@/game/pricing'
 import { resourceName } from '@/data/resources'
 import { BUILDING_FLAVOR } from '@/data/flavor'
 import HoverTip from './HoverTip.vue'
@@ -54,7 +54,16 @@ const price = computed(() => buildingCost(state, meta.value.id, 1))
 const discounts = computed(() => buildingDiscounts(state, meta.value.id))
 const affordable = computed(() => canAfford(state, price.value))
 /** 库存不足且费用超过仓容时，需要先扩仓。 */
-const overCap = computed(() => costBlocked(state, derived, price.value))
+const blockedResource = computed(() => Object.keys(price.value).find(id =>
+  costCapBlocked(state, derived, id, price.value[id])))
+const buildNote = computed(() => {
+  if (blockedResource.value) return resourceName(blockedResource.value) + '需扩仓'
+  const missing = Object.keys(price.value).filter(id => !enough(state, id, price.value[id]))
+  if (missing.length !== 1) return '缺 ' + missing.length + ' 种材料'
+  const id = missing[0]
+  const gap = money(price.value[id]).minus(state.resources[id] ?? ZERO)
+  return resourceName(id) + '差 ' + fmtAmount(gap)
+})
 
 /**
  * 效果逐条成行：**每种资源（每项效果）自己一行** ——
@@ -127,12 +136,13 @@ onBeforeUnmount(clearHighlight)
     <HoverTip :width="380" @show="onTipShow" @hide="clearHighlight">
       <button
         class="build-btn"
-        :class="{ poor: !affordable, 'over-cap': overCap, off: entry.on === false && count > 0 }"
+        :class="{ poor: !affordable, 'over-cap': !!blockedResource, off: entry.on === false && count > 0 }"
         @click="actions.buy(meta.id, 1)"
       >
-        {{ meta.name }}<span v-if="overCap" class="cap-star" title="费用超过仓容上限，需先扩仓">*</span><template v-if="count"> ({{ count }})</template>
+        <span class="build-name">{{ meta.name }}</span><template v-if="count"> ({{ count }})</template>
         <span v-if="enabled > 0 && supply < 0.999" class="small warn"> · 缺料</span>
         <span v-if="boostAvailable && boostOn && boostSupply < 0.999 && state.disciples.jobs[meta.boost.job] > 0" class="small warn"> · 注灵缺料</span>
+        <span v-if="!affordable" class="build-note">{{ buildNote }}</span>
       </button>
       <template #heading>
         {{ meta.name }}
@@ -226,6 +236,7 @@ onBeforeUnmount(clearHighlight)
       <button
         class="side-btn"
         :class="{ on: powerMode === 'energy' }"
+        :aria-label="meta.name + (powerMode === 'energy' ? '改用灵气' : '改用灵能')"
         @click="actions.setBuildingPower(meta.id, powerMode === 'energy' ? 'qi' : 'energy')"
       >
         {{ powerMode === 'energy' ? '灵' : '气' }}
@@ -237,13 +248,14 @@ onBeforeUnmount(clearHighlight)
       <button
         class="side-btn"
         :class="{ on: entry.on === false }"
+        :aria-label="(entry.on === false ? '启用' : '停用') + meta.name"
         @click="actions.toggle(meta.id)"
       >
         {{ entry.on === false ? '启' : '停' }}
       </button>
     </HoverTip>
     <HoverTip v-if="count > 0" class="side-tip" title="出售建筑" description="拆除一座，返还一半材料。">
-      <button class="side-btn danger" @click="sell">
+      <button class="side-btn danger" :aria-label="`出售一座${meta.name}`" @click="sell">
         售
       </button>
     </HoverTip>

@@ -9,6 +9,7 @@ import { isModuleEnabled } from '@/data/modules'
 import { talentBonus, hasHuntTalent, TALENT_RULES } from '@/data/talents'
 import { clamp, pushLog, addResource, activeOf } from '@/game/systems/core'
 import { MONEY_INFINITY, ZERO, money, moneyAvailable, moneyFromSave, moneyMin, moneyNonNegative } from '@/game/decimal'
+import { fmtAmount } from '@/game/format'
 import { atLeast } from '@/game/numbers'
 import { gameNow, withGameContext } from '@/game/context'
 import { daoLevel, rememberDisciple } from '@/data/samsara'
@@ -444,7 +445,7 @@ export function canDepart(state, derived, fieldId, teamIds) {
   const rows = evaluateTeam(state, derived, fieldId, teamIds ?? resolveHuntTeam(state, derived, fieldId))
   if (rows.length < HUNT.TEAM_MIN) return { ok: false, reason: '没有可出征的弟子' }
   if (rows.length > HUNT.TEAM_MAX) return { ok: false, reason: `每队最多 ${HUNT.TEAM_MAX} 人` }
-  if (!atLeast(warrantBalance(state), warrantCost(derived))) return { ok: false, reason: `信符不足 ${huntCost(derived)}` }
+  if (!atLeast(warrantBalance(state), warrantCost(derived))) return { ok: false, reason: `信符不足 ${fmtAmount(huntCost(derived))}` }
   return { ok: true }
 }
 
@@ -639,7 +640,7 @@ export function settleMission(state, derived, mission, { offline = false } = {})
 
     const gainText = Object.entries(gains)
       .filter(([, amount]) => amount.gt(0))
-      .map(([res, amount]) => `${RESOURCE_MAP[res]?.name || res} ×${amount}`)
+      .map(([res, amount]) => `${RESOURCE_MAP[res]?.name || res} ×${fmtAmount(amount)}`)
       .join('、')
     pushLog(
       state,

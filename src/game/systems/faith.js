@@ -1,5 +1,6 @@
 import { withResourceAction } from '../resourceObservation'
 import { ONE, ZERO, money, moneyAvailable, moneyMax } from '../decimal'
+import { fmtAmount } from '../format'
 import { addResource, canAfford, countOf, payCost, pushLog } from './core'
 import { BUILDING_MAP } from '@/data/buildings'
 import { UPGRADE_MAP } from '@/data/upgrades'
@@ -220,7 +221,7 @@ export function condenseVow(state, amount) {
     const gain = spend.times(ONE.plus(vowGainFactor(state)))
     payCost(state, { faith: spend })
     addResource(state, 'vow', gain)
-    pushLog(state, `凝愿：投入香火 ${spend.toString()}，得愿力 ${gain.toString()}`, 'good')
+    pushLog(state, `凝愿：投入香火 ${fmtAmount(spend)}，得愿力 ${fmtAmount(gain)}`, 'good')
     return { ok: true, spent: spend, gained: gain }
 
   })
@@ -246,8 +247,8 @@ export function attestDaoHeart(state, amount) {
     pushLog(
       state,
       tier > 0
-        ? `证心：投入愿力 ${spend.toString()}，得道心 ${gain.toString()}（道心阶梯第 ${tier} 级，所得 ×${factor.toFixed(1)}）`
-        : `证心：投入愿力 ${spend.toString()}，得道心 ${gain.toString()}`,
+        ? `证心：投入愿力 ${fmtAmount(spend)}，得道心 ${fmtAmount(gain)}（道心阶梯第 ${tier} 级，所得 ×${factor.toFixed(2)}）`
+        : `证心：投入愿力 ${fmtAmount(spend)}，得道心 ${fmtAmount(gain)}`,
       'good',
     )
     return { ok: true, spent: spend, gained: gain }

@@ -9,6 +9,7 @@ import { gameRandom } from '../context'
 import { CONFIG } from '@/data/config'
 import { isModuleEnabled } from '@/data/modules'
 import { ONE, ZERO, money, moneyAvailable, moneyEq, moneyLt, moneyMax, moneySubtract, moneySum } from '../decimal'
+import { fmtAmount } from '../format'
 import { SAMSARA, daoLevel, discipleSpeed, rememberDisciple, invitationCapacity } from '@/data/samsara'
 import { cultivationRate } from '@/data/disciples'
 
@@ -99,7 +100,7 @@ export function dismissDisciples(state, derived, ids, quote = null) {
     for (const member of state.disciples.members) if (selected.has(member.id)) rememberDisciple(state, member, '逐出师门')
     state.disciples.members = state.disciples.members.filter(member => !selected.has(member.id))
     recountDisciples(state.disciples)
-    pushLog(state, `逐出师门 ${preview.count} 人，支付灵气 ${preview.cost.qi}`, 'info')
+    pushLog(state, `逐出师门 ${preview.count} 人，支付灵气 ${fmtAmount(preview.cost.qi)}`, 'info')
     recompute(state, derived)
     return { dismissed: preview.count, cost: preview.cost }
 

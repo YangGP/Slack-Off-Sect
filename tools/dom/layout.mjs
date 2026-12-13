@@ -8,7 +8,7 @@ export async function checkLayout(context) {
   ok(
     '标签行之上没有别的板块（通栏已移除）',
     [...doc.querySelector('.wrap').children].map((c) => c.className).join('|') ===
-      'title-line|update-notice|stat-line|status-line|tabs|cols',
+      'title-line|stat-line|status-line|tabs|cols',
     [...doc.querySelector('.wrap').children].map((c) => c.className).join('|'),
   )
   ok(
@@ -156,7 +156,7 @@ export async function checkLayout(context) {
     [...doc.querySelectorAll('.panel .build-grid .build-btn')]
       .slice(0, 1)
       .map((b) => b.textContent.trim())
-      .join('/') === '吸取天地灵气',
+      .join('/').startsWith('吸取天地灵气'),
     [...doc.querySelectorAll('.panel .build-grid .build-btn')]
       .slice(0, 3)
       .map((b) => b.textContent.trim())
@@ -269,11 +269,8 @@ export async function checkLayout(context) {
     await new Promise((r) => setTimeout(r, 60))
   }
   {
-     const coreNames = ['吸取天地灵气', '催生灵木']
     const names = () =>
-      [...doc.querySelectorAll('.panel .build-btn')]
-        .map((b) => b.textContent.trim().replace(/\s*\(\d+\)$/, ''))
-        .filter((n) => !coreNames.includes(n))
+      [...doc.querySelectorAll('.panel .build-name')].map(el => el.textContent.trim())
     const before = names()
     const qtBefore = state.resources.qi
     state.resources.qi = engine.money(9999999)
@@ -301,7 +298,7 @@ export async function checkLayout(context) {
     await new Promise((r) => setTimeout(r, 60))
     // 挑一个买不起的建筑（它的价格里一定有不足的资源）
     const poorItem = [...doc.querySelectorAll('.panel .build-item')].find((i) =>
-      i.querySelector('.build-btn.poor') && !['吸取天地灵气', '拾取石材', '点石成灵'].includes(i.querySelector('.build-btn').textContent.trim()),
+      i.querySelector('.build-btn.poor .build-name'),
     )
     const btnTipTrigger = poorItem?.querySelector('.tip-trigger')
     btnTipTrigger?.dispatchEvent(new window.MouseEvent('mouseenter'))

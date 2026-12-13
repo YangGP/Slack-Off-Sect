@@ -13,7 +13,7 @@
 | UI 框架 | 无第三方 UI 库，手写 CSS（`src/styles/main.css`），组件自带 scoped 样式 |
 | 数值层 | `decimal.js` 自定义 40 位精度实例，统一封装在 `src/game/decimal.js` |
 | 工程检查 | 自研 Node 脚本（`tools/*.mjs`）：smoke、DOM、审计、平衡模拟，无 Vitest/Jest |
-| 当前版本 | v0.427（`package.json`、`src/data/changelog.js`） |
+| 当前版本 | v0.428（`package.json`、`src/data/changelog.js`） |
 | 发布 | GitHub Pages，`main` 为正式版，`dev1` 为 `/dev/` 预览版（存档键前缀隔离） |
 
 ### 目录结构树（`src/`）

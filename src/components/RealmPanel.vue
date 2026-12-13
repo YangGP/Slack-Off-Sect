@@ -38,7 +38,7 @@ const perPersonUpkeep = computed(() =>
 )
 /** 破境后的每人口粮与涨幅（涨跌是有界比例，转 Number 后再格式化） */
 const upkeepAfter = computed(() => perPersonUpkeep.value.times(ratio.value))
-const upkeepRise = computed(() => ((ratio.value - 1) * 100).toFixed(0))
+const upkeepRise = computed(() => fmtPercent(ratio.value - 1))
 /** 破境后的有效生产倍率之比：含万民归心，口粮使用削减后的基础生产倍率。 */
 const productionRatio = computed(() => {
   const nowMult = derived.realmProductionMult || 1
@@ -156,7 +156,7 @@ function reincarnate() {
                     <span class="k">增长方式</span><span class="v">先线性后递减，渐近 +{{ fmtPercent(CONFIG.KARMA_STORAGE_CAP) }}；加工品无需仓容</span>
                   </div>
                   <div class="tip-row">
-                    <span class="k">当前仓储</span><span class="v good">+{{ fmtPercent(karmaStorageBonus, 1) }}</span>
+                    <span class="k">当前仓储</span><span class="v good">+{{ fmtPercent(karmaStorageBonus) }}</span>
                   </div>
                 </template>
               </HoverTip>
@@ -204,7 +204,7 @@ function reincarnate() {
           </label>
         </div>
         <div v-if="preview.deathOnFailure" class="small bad" style="padding-bottom: 6px">
-          本次总退境概率 {{ fmtPercent(preview.regressionRisk, 1) }}，本次总身死概率 {{ fmtPercent(preview.deathRisk, preview.deathRisk < 0.01 ? 2 : 1) }}，本次总保境概率 {{ fmtPercent(preview.holdRisk, 1) }}。
+          本次总退境概率 {{ fmtPercent(preview.regressionRisk) }}，本次总身死概率 {{ fmtPercent(preview.deathRisk) }}，本次总保境概率 {{ fmtPercent(preview.holdRisk) }}。
           身死立即重开，本次仙缘保留 {{ fmtPercent(preview.deathKeepRatio) }}，获得 {{ deathKarmaText }} 点，不结道果。
         </div>
         <div style="padding: 4px 0">
@@ -253,7 +253,7 @@ function reincarnate() {
                       <span class="v warn">
                         {{ perPersonUpkeep.toFixed(2) }}/秒 → {{ upkeepAfter.toFixed(2) }}/秒（↑{{
                           upkeepRise
-                        }}%）
+                        }}）
                       </span>
                     </div>
                   </template>
@@ -291,7 +291,7 @@ function reincarnate() {
             <td class="dim nowrap">永久加成</td>
             <td class="num">
               仙缘 ×{{ derived.karmaMult.toFixed(2) }} <span class="dim">·</span> 培养 ×{{ fmt(Math.pow(1.25, state.samsara.levels.cultivation || 0)) }}
-              <span class="dim">·</span> 仓储 +{{ fmtPercent(karmaStorageBonus, 1) }}
+              <span class="dim">·</span> 仓储 +{{ fmtPercent(karmaStorageBonus) }}
             </td>
           </tr>
         </tbody>

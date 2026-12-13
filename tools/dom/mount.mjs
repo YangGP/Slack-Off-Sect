@@ -78,9 +78,8 @@ export async function checkMount(context) {
   }
   ok('标题渲染出来了', text().includes('摸鱼宗门'))
   {
-    const notice = window.document.querySelector('.update-notice')
-    ok('页面顶部更新提示精简为版本入口', notice?.textContent.includes(CURRENT_VERSION) && notice.textContent.includes('更新说明') && !notice.textContent.includes('建议旧档'))
-    const label = notice?.querySelector('.tip-label')
+    const label = window.document.querySelector('.title-line .changelog-entry')
+    ok('顶栏合并版本说明与更新日志入口', label?.textContent.includes(CURRENT_VERSION) && window.document.querySelectorAll('.changelog-entry').length === 1)
     label?.focus()
     await new Promise(r => setTimeout(r, 180))
     ok('说明标题支持键盘聚焦，完整建议只出现在提示内', window.document.querySelector('[role="tooltip"]')?.textContent.includes('旧代存档需先导出备份并确认开始新宗门') && !text().includes('旧代存档需先导出备份并确认开始新宗门'))
@@ -92,15 +91,16 @@ export async function checkMount(context) {
     ok('Escape关闭说明提示', !window.document.querySelector('[role="tooltip"]'))
     label?.blur()
     const previousTab = state.ui.tab
-    notice?.querySelector('button')?.click()
+    window.document.querySelector('.stat-line .realm-link')?.click()
     await new Promise(r => setTimeout(r, 50))
-    ok('更新提示入口打开境界页', state.ui.tab === 'realm' && !!window.document.querySelector('.main .realm-track'))
+    ok('突破摘要打开境界页', state.ui.tab === 'realm' && !!window.document.querySelector('.main .realm-track'))
     state.ui.tab = previousTab
     await new Promise(r => setTimeout(r, 50))
   }
   ok('资源栏渲染出来了', text().includes('灵气') && text().includes('灵木'))
   ok('顶栏状态行带弟子与产出摘要', /弟子 \d+\/\d+/.test(text()) && text().includes('全局') && text().includes('挂机'))
-  ok('顶栏宜居度使用点数而非士气百分比', /宜居度\s*-?\d+(?![\d.%])/.test(window.document.querySelector('.stat-line')?.textContent || '') && !window.document.querySelector('.stat-line')?.textContent.includes('士气'))
+  const title = window.document.querySelector('.title-line')?.textContent || ''
+  ok('顶栏宜居度使用点数而非士气百分比', /宜居度\s*-?\d+\.\d{2}(?![\d.%])/.test(title) && !title.includes('士气'))
   ok(
     '宗门概况通栏已移除',
     !window.document.querySelector('.band') && !text().includes('宗门概况'),
@@ -112,7 +112,7 @@ export async function checkMount(context) {
   {
     const doc = window.document
     const entry = doc.querySelector('.changelog-entry')
-    ok('右下角更新日志入口显示当前版本', !!entry && entry.textContent.includes(CURRENT_VERSION) && entry.getAttribute('aria-haspopup') === 'dialog')
+    ok('顶栏更新日志入口显示当前版本', !!entry && entry.textContent.includes(CURRENT_VERSION) && entry.getAttribute('aria-haspopup') === 'dialog')
     ok('更新日志默认关闭', !doc.querySelector('.changelog-dialog'))
     entry?.click()
     await new Promise((r) => setTimeout(r, 50))
@@ -150,7 +150,7 @@ export async function checkMount(context) {
   ok('宗门页没有批量选择控件（建筑一次一座）', !window.document.querySelector('.panel .filters .push'))
   ok(
     '历法写明季节与节气',
-    ['春', '夏', '秋', '冬'].some((s) => text().includes(`· ${s} ·`)) && text().includes('季影响'),
+    ['春', '夏', '秋', '冬'].some((s) => text().includes(`· ${s} ·`)) && !!window.document.querySelector('.cal-effects[aria-label$="季影响"]'),
   )
   state.resources.qi = engine.money(500)
   state.resources.wood = engine.money(500)

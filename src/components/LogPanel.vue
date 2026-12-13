@@ -30,30 +30,24 @@ const peaceTime = computed(() => {
 </script>
 
 <template>
-  <div class="box">
+  <div class="box journal">
     <div class="box-head">
       宗门纪事
-      <button class="link" style="margin-left: 8px" @click="actions.clearLog()">清空纪事</button>
-      <span class="hint">最近{{ CONFIG.LOG_DISPLAY_LIMIT }}条 · 显示 {{ filteredLog.length }} / {{ log.length }} 条</span>
+      <span v-if="log.length" class="hint" :title="'最近 ' + CONFIG.LOG_DISPLAY_LIMIT + ' 条'">{{ filter !== 'all' || keyword ? filteredLog.length + ' / ' : '' }}{{ log.length }} 条</span>
+      <button v-if="log.length" class="link" @click="actions.clearLog()">清空纪事</button>
     </div>
-    <div class="filters log-filters" aria-label="纪事类型筛选">
-      <button
-        v-for="f in FILTERS"
-        :key="f.id"
-        class="filter"
-        :class="{ on: filter === f.id }"
-        :aria-pressed="filter === f.id"
-        @click="filter = f.id"
-      >{{ f.name }}</button>
-      <input v-model="keyword" class="log-search" type="search" aria-label="搜索纪事" placeholder="搜索纪事">
-      <button v-if="filter !== 'all' || keyword" class="filter" @click="filter = 'all'; keyword = ''">重置</button>
+    <div v-if="log.length || filter !== 'all' || keyword" class="log-filters">
+      <select v-model="filter" aria-label="纪事类型筛选">
+        <option v-for="f in FILTERS" :key="f.id" :value="f.id">{{ f.name }}</option>
+      </select>
+      <input v-model="keyword" class="log-search" type="search" aria-label="搜索纪事" placeholder="搜索纪事" @keydown.esc="keyword = ''">
+      <button v-if="filter !== 'all' || keyword" class="text-action" @click="filter = 'all'; keyword = ''">重置</button>
     </div>
     <div v-if="peaceTime > 0" class="small good">药圃安宁 · 还有 {{ fmtTime(peaceTime) }}，妖兽暂不再来。</div>
     <div class="log">
       <div v-if="!log.length" class="empty">山中清静，暂无大事。</div>
       <div v-else-if="!filteredLog.length" class="empty">没有符合筛选条件的纪事。</div>
       <div v-for="item in filteredLog" :key="item.id" class="log-line" :class="item.kind">
-        <span class="log-dot">○</span>
         <span class="log-text"><span v-if="EVENT_LEVEL_MAP[item.eventLevel]" class="dim small">[{{ EVENT_LEVEL_MAP[item.eventLevel].label }}] </span>{{ item.text }}</span>
         <span class="log-time">{{ fmtClock(item.at) }}</span>
       </div>
