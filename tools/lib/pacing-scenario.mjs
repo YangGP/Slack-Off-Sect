@@ -5,6 +5,8 @@ import { CRAFTS, craftCost } from '../../src/data/crafts.js'
 import { CULTIVATION_MAP, FAITH_UPGRADE_MAP } from '../../src/data/faith.js'
 import { EVENT_MAP } from '../../src/data/events.js'
 import { daoReward } from '../../src/data/samsara.js'
+import { ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
+import { housingSnapshot, nextHome } from './housing.mjs'
 import * as E from '../../src/game/engine.js'
 import { createBot } from '../player-bot.mjs'
 import { economyAssessment } from './pacing-economy.mjs'
@@ -14,7 +16,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { progressionDiagnostics } from '../progression-diagnostics.mjs'
 
-export const PACING_STRATEGY = 'p1-reincarnation-v13'
+export const PACING_STRATEGY = 'housing-karma-v1'
 const epoch = Date.UTC(2026, 9, 18)
 const num = E.moneyToNumber
 const numbers = map => Object.fromEntries(Object.entries(map || {}).map(([id, value]) => [id, num(value)]))
@@ -22,7 +24,7 @@ const facilities = ['splitArray', 'polarizeArray', 'annihilationFurnace']
 const visitIntervals = { active: 120, quarter: 900, hourly: 3600, three: 28800, waking: 86400 }
 const argumentNames = {
   wallSeconds: 'wall-seconds', totalWallSeconds: 'total-wall-seconds', traceLimit: 'trace-limit', decisionSeconds: 'decision-seconds',
-  batchActions: 'batch-actions', reincarnateRealm: 'reincarnate-realm',
+  batchActions: 'batch-actions', reincarnateRealm: 'reincarnate-realm', reincarnatePopulation: 'reincarnate-population',
   reincarnatePreparation: 'reincarnate-preparation', stopRealm: 'stop-realm',
   sampleSeconds: 'sample-seconds', stopAfterReincarnation: 'stop-after-reincarnation', contentBalance: 'content-balance',
   shop: 'shop', shopKarmaBudget: 'shop-karma-budget', shopDaoBudget: 'shop-dao-budget',
@@ -32,7 +34,8 @@ const argumentKeys = Object.fromEntries(Object.entries(argumentNames).map(([key,
 export function pacingOptions(args = []) {
   const result = { hours: 168, seed: 1, outcomes: 'natural', aids: 'full', faith: 'off', visits: 'active',
     events: 0, lives: 1, wallSeconds: 600, totalWallSeconds: 0, traceLimit: 1000, projects: 'stage', labor: 'reference', specialization: 'on', reserve: 'legacy', decisionSeconds: 5, batchActions: 1,
-    reincarnations: 0, reincarnateRealm: 6, reincarnatePreparation: 'none', stopRealm: 0, details: 'full', record: false,
+    reincarnations: 0, reincarnateRealm: REINCARNATE_REALM_INDEX, reincarnatePopulation: 0,
+    reincarnatePreparation: 'none', stopRealm: 0, details: 'full', record: false,
     sampleSeconds: 1800, stopAfterReincarnation: false, contentBalance: false, shop: 'none', shopKarmaBudget: 0, shopDaoBudget: 0 }
   for (const arg of args) {
     const match = /^--([a-z-]+)=(.+)$/.exec(arg)
@@ -44,7 +47,7 @@ export function pacingOptions(args = []) {
   }
   if (!args.some(arg => arg.startsWith('--total-wall-seconds='))) result.totalWallSeconds = result.wallSeconds
   if (!Number.isFinite(result.hours) || result.hours <= 0 || result.hours > 8760 ||
-    !Number.isInteger(result.seed) || result.seed < 1 || result.seed > 0xffffffff ||
+    !Number.isInteger(result.seed) || result.seed < 0 || result.seed > 0xffffffff ||
     !['natural', 'guaranteed'].includes(result.outcomes) || !['none', 'full'].includes(result.aids) ||
     !['off', 'growth'].includes(result.faith) || !Object.hasOwn(visitIntervals, result.visits) ||
     ![0, 1].includes(result.events) || !Number.isInteger(result.lives) || result.lives < 1 || result.lives > 5 ||
@@ -56,9 +59,11 @@ export function pacingOptions(args = []) {
     !Number.isInteger(result.decisionSeconds) || result.decisionSeconds < 5 || result.decisionSeconds > 3600 ||
     !Number.isInteger(result.batchActions) || result.batchActions < 1 || result.batchActions > 24 ||
     !Number.isInteger(result.reincarnations) || result.reincarnations < 0 || result.reincarnations > 3 ||
-    !Number.isInteger(result.reincarnateRealm) || result.reincarnateRealm < 6 || result.reincarnateRealm > 9 ||
+    !Number.isInteger(result.reincarnateRealm) || result.reincarnateRealm < REINCARNATE_REALM_INDEX || result.reincarnateRealm >= ASCEND_REALM_INDEX ||
+    !Number.isSafeInteger(result.reincarnatePopulation) || result.reincarnatePopulation < 0 || result.reincarnatePopulation > 100000 ||
+    (result.reincarnatePopulation > 0 && !result.reincarnations) ||
     !['none', 'faith'].includes(result.reincarnatePreparation) ||
-    !Number.isInteger(result.stopRealm) || result.stopRealm < 0 || result.stopRealm > 10 ||
+    !Number.isInteger(result.stopRealm) || result.stopRealm < 0 || result.stopRealm > ASCEND_REALM_INDEX ||
     result.stopRealm > 0 && (result.reincarnations > 0 || result.lives > 1) ||
     !['full', 'decisions'].includes(result.details) || typeof result.record !== 'boolean' ||
     !Number.isInteger(result.sampleSeconds) || result.sampleSeconds < 60 || result.sampleSeconds > 1800 ||
@@ -106,8 +111,15 @@ export function stageProjects(realm, enabled = true) {
 export function reincarnatePacingState(state, derived) {
   if (!E.canReincarnate(state)) return null
   const gain = E.reincarnationGain(state, derived)
+  const expected = state.karma.plus(gain), dao = state.dao
+  const count = state.stats.reincarnations + 1
   resetForReincarnation(state, gain)
   E.recompute(state, derived)
+  if (!state.karma.eq(expected) || !state.resources.karma.eq(expected) ||
+    !state.dao.eq(dao) || !state.resources.dao.eq(dao) || state.stats.reincarnations !== count ||
+    state.realm !== 0 || state.disciples.total || state.disciples.members.length || derived.maxDisciples || !E.lifeInsightOf(state).isZero()) {
+    throw Error('转世结算状态不一致，不能标记完成')
+  }
   return gain
 }
 
@@ -121,7 +133,8 @@ export function ascendPacingState(state, derived) {
   E.recompute(state, derived)
   const verified = state.karma.eq(expectedKarma) && state.dao.eq(expectedDao) &&
     state.resources.karma.eq(state.karma) && state.resources.dao.eq(state.dao) &&
-    state.stats.ascensions === expectedCount && state.realm === 0 && E.lifeInsightOf(state).isZero()
+    state.stats.ascensions === expectedCount && state.realm === 0 && E.lifeInsightOf(state).isZero() &&
+    state.disciples.total === 0 && state.disciples.members.length === 0 && derived.maxDisciples === 0
   if (!verified) throw Error('飞升结算状态不一致，不能标记完成')
   return { gain, daoGain, verified }
 }
@@ -138,6 +151,11 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   let life = 1, lifeStart = 0, stopReason = 'horizon'
   let previousObservation = null, previousTraceKey = null, nextDecisionAt = 0, interactionCount = 0
   const state = saved?.state || createInitialState(now), derived = saved?.derived || E.createDerived()
+  // 初始余额仅用于无流水的短期对照，正式测定与恢复沿用原始状态。
+  if (control.initialKarma != null) {
+    if (saved || options.record || E.money(control.initialKarma).lt(0)) throw Error('初始仙缘参数无效')
+    state.karma = state.resources.karma = E.money(control.initialKarma)
+  }
   const recorder = options.record ? createResourceRecorder({ options, root: control.recordRoot, resume: control.derived ? null : control.resume, ...control.recorderOptions }) : null
   // 事件和突破使用独立随机流，不让事件抽签改变成对样本的突破随机序列。
   const eventRandom = createSeededRandom((options.seed ^ 0x9e3779b9) >>> 0, saved?.eventRng), breakthroughRandom = createSeededRandom(options.seed, saved?.breakthroughRng)
@@ -181,6 +199,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     (options.projects === 'none' || state.realm < 6 || num(state.peak.yangParticle) > 0 && num(state.peak.yinParticle) > 0) &&
     (options.projects === 'none' || state.realm < 8 || num(state.peak.ascensionSeal) > 0)
   const snapshot = () => ({ seconds: elapsed, life, realm: state.realm, population: state.disciples.total,
+    housing: housingSnapshot(state, derived),
     jobs: { ...state.disciples.jobs }, upkeep: num(derived.upkeep), netQi: num(derived.netQi),
     resources: numbers(state.resources), capacity: numbers(derived.max), unlimitedCapacity: Object.keys(derived.max).filter(id => !derived.max[id].isFinite()), rates: numbers(derived.rates), net: numbers(derived.net),
     buildings: Object.fromEntries(Object.entries(state.buildings).map(([id, entry]) => [id, { ...entry }])),
@@ -213,6 +232,11 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       continuousReady[readyKey][id] = ok
     }
   }
+  // 同一次操作可能先突破、再买房或重开。先记录刚到达境界时的名册。
+  const recordReach = () => {
+    const key = `${life}:${state.realm}`
+    firstReach[key] ??= { seconds: elapsed, population: state.disciples.total, housing: housingSnapshot(state, derived) }
+  }
   const observe = (kind, span = 0) => {
     if (recorder) {
       recorder.observe(state, derived, now, progressionDiagnostics(state, derived, { cost: need(), moneyAsStrings: true }), { precision: kind === 'offline' ? 'approximate-boundaries' : 'sampled-5s', projectsReady: projectReady() })
@@ -234,15 +258,17 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     for (const [id, entry] of Object.entries(state.buildings || {})) if (entry?.count > 0 && firstAcquired.buildings[id] == null) firstAcquired.buildings[id] = elapsed
     maxActionGapSeconds = Math.max(maxActionGapSeconds, elapsed - lastProgressAt)
     previousObservation = { life, realm: state.realm, missing, capacity, projectsReady: projectReady(), insightOnly: missing.includes('insight') && missing.every(id => id === 'insight'), at: elapsed }
-    const key = `${life}:${state.realm}`
-    firstReach[key] ??= { seconds: elapsed, population: state.disciples.total }
+    recordReach()
     for (const id of facilities) if (E.countOf(state, id)) firstFacilities[`${life}:${id}`] ??= elapsed
     for (const id of ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'ascensionSeal']) {
       if (E.moneyIsPositive(state.resources[id])) firstOutput[`${life}:${id}`] ??= elapsed
     }
     if (firstDaoHeart == null && E.totalDaoHeart(state).gte(1)) firstDaoHeart = elapsed
   }
+  const awaitingPopulation = () => reincarnations.length < options.reincarnations &&
+    state.realm >= options.reincarnateRealm && state.disciples.total < options.reincarnatePopulation
   const attempt = () => {
+    if (awaitingPopulation()) return false
     const readiness = firstReadiness[`${life}:${state.realm}`] ||= {}
     if (E.canAfford(state, E.realmCost(state, derived, state.realm + 1) || {})) readiness.baseSeconds ??= elapsed
     if (E.canAfford(state, need())) readiness.selectedSeconds ??= elapsed
@@ -256,20 +282,36 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     const before = { seconds: elapsed, life, realm: beforeRealm, target: beforeRealm + 1, cost: numbers(preview.cost),
       chance: preview.chance, deathRisk: preview.deathRisk, population: state.disciples.total, upkeep: num(derived.upkeep),
       resourceReadiness: recorder?.readiness || null }
+    const beforeKarma = state.karma
+    const housing = preview.deathRisk > 0 ? housingSnapshot(state, derived) : null
     const success = E.breakthrough(state, derived, nextOptions(), options.outcomes === 'guaranteed' ? () => 0 : breakthroughRandom)
     const death = state.stats.breakthroughDeaths > beforeDeaths
     addSpending(decisionSummary.breakthroughSpending, preview.cost)
     lastProgressAt = elapsed
     attempts.push({ ...before, success, result: death ? 'death' : success ? 'success' : state.realm < beforeRealm ? 'regression' : 'preserved' })
-    if (death) { deaths.push({ ...before, karmaAfter: num(state.karma) }); life++; lifeStart = elapsed }
-    if (success || death) checkpoints.push(snapshot())
+    if (death) {
+      if (!state.karma.eq(beforeKarma.plus(preview.deathKarma)) || !state.resources.karma.eq(state.karma)) throw Error('身死仙缘与预览不一致')
+      deaths.push({ ...before, housing, gain: num(preview.deathKarma), gainExact: preview.deathKarma.toString(),
+        karmaAfter: num(state.karma), balanceAfter: state.karma.toString() })
+      life++; lifeStart = elapsed
+    }
+    if (success || death) {
+      recordReach()
+      checkpoints.push(snapshot())
+    }
     return success
   }
-  const bot = createBot(state, derived, { realmCost: need, breakthrough: attempt,
+  // 等待弟子时把备料目标切换到住房，报表的境界费用仍取真实破境报价。
+  let plannedHome = null
+  const spendingGoal = () => awaitingPopulation() ? plannedHome?.cost ?? {} : need()
+  const botProjects = () => !awaitingPopulation() ? projects()
+    : plannedHome ? [{ id: plannedHome.id, count: E.countOf(state, plannedHome.id) + 1 }] : []
+  const bot = createBot(state, derived, { realmCost: spendingGoal, breakthrough: attempt,
     particleInvestments: options.projects === 'stage',
     immortalInvestments: options.projects === 'stage',
     protectBreakthrough: options.reserve === 'ready',
-    projects, resourceGoals, focusProjects: () => projects().some(p => E.countOf(state, p.id) < p.count),
+    projects: botProjects, resourceGoals: () => awaitingPopulation() ? null : resourceGoals(),
+    focusProjects: () => !awaitingPopulation() && projects().some(p => E.countOf(state, p.id) < p.count),
     upgrades: () => options.faith === 'growth' && state.realm >= 4 ? ['vowPower'] : [],
     allowUpgrade: u => (options.faith === 'growth' || !FAITH_UPGRADE_MAP[u.id]) &&
       (options.specialization === 'on' || !['forgeBatchStandards', 'artifactBatching', 'spiritArtifactBatching',
@@ -320,7 +362,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   const faithStep = () => {
     if (options.faith !== 'growth' || !E.canCondense(state)) return
     // 保留直接护道、近期研究和已请求成品的完整香火上游投入；剩余才凝愿。
-    let reserve = E.money(need().faith || 0)
+    let reserve = E.money(spendingGoal().faith || 0)
     const addInputs = (id, amount, path = new Set()) => {
       if (path.has(id)) return
       const missing = E.moneyMax(0, E.money(amount).minus(state.resources[id] || 0))
@@ -333,7 +375,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
         else addInputs(input, total, new Set(path).add(id))
       }
     }
-    for (const [id, amount] of Object.entries(need())) addInputs(id, amount)
+    for (const [id, amount] of Object.entries(spendingGoal())) addInputs(id, amount)
     reserve = E.moneyMax(reserve, decision?.reserveCost?.faith || 0, state.settings.craftReserves?.faith || 0)
     const spare = E.moneyMax(0, state.resources.faith.minus(reserve))
     let changed = false
@@ -393,7 +435,6 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
         shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'open', costDaoHeart: 1,
           beforeDaoHeart, afterDaoHeart: num(state.resources.daoHeart) })
       }
-      return
     }
     if (options.shop !== 'fixed') return
     let karmaSpent = shopActions.filter(row => row.kind === 'karma').reduce((sum, row) => sum + row.cost, 0)
@@ -402,11 +443,13 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       const cost = E.perkCost(state, id)
       if (karmaSpent + num(cost) > options.shopKarmaBudget) continue
       if (E.buyKarmaPerk(state, id)) {
+        E.recompute(state, derived)
         karmaSpent += num(cost)
         shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'karma', id, cost: num(cost),
           balance: num(state.karma) })
       }
     }
+    if (!state.samsara.shopOpen) return
     let daoSpent = shopActions.filter(row => row.kind === 'dao').reduce((sum, row) => sum + row.cost, 0)
     for (const id of ['cultivation', 'measuredNurture', 'efficientMentoring']) {
       if (E.daoLevel(state, id) > 0) continue
@@ -440,7 +483,8 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     if (choices.length) E.resolveChoice(state, derived, choices[0].index)
   }
   const reincarnate = () => {
-    if (reincarnations.length >= options.reincarnations || state.realm < options.reincarnateRealm || !E.canReincarnate(state)) return false
+    if (reincarnations.length >= options.reincarnations || state.realm < options.reincarnateRealm ||
+      awaitingPopulation() || !E.canReincarnate(state)) return false
     // 可选在同一操作内先按原有有限策略兑现现成道心；不赠料、不额外等待。
     if (options.reincarnatePreparation === 'faith') faithStep()
     // 随后立即结算，不购下一境项目或再突破。
@@ -449,7 +493,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     const gain = reincarnatePacingState(state, derived)
     life++; lifeStart = elapsed
     previousObservation = null; previousTraceKey = null; decision = null; buildDecision = null
-    const record = { seconds: elapsed, lifeSeconds, life: beforeLife, gain: num(gain), before, after: snapshot() }
+    const record = { seconds: elapsed, lifeSeconds, life: beforeLife, gain: num(gain), gainExact: gain.toString(), verified: true, before, after: snapshot() }
     reincarnations.push(record)
     observe('online')
     progress({ elapsed, realm: state.realm, life, reincarnation: reincarnations.length, gain: num(gain), snapshot: record.after })
@@ -458,11 +502,15 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   const act = () => {
     if (reincarnate()) return
     chooseEvent()
-    for (const [id, amount] of Object.entries(need())) fill(id, amount)
-    for (const [id, amount] of Object.entries(resourceGoals() || {})) fill(id, amount)
+    if (!awaitingPopulation()) {
+      for (const [id, amount] of Object.entries(need())) fill(id, amount)
+      for (const [id, amount] of Object.entries(resourceGoals() || {})) fill(id, amount)
+    }
     attempt()
     if (reincarnate()) return
     if (E.canAscend(state)) return
+    plannedHome = awaitingPopulation() ? nextHome(state, derived, true) : null
+    for (const [id, amount] of Object.entries(plannedHome?.cost ?? {})) fill(id, amount)
     if (options.labor === 'active' && elapsed % 60 === 0) allocateLabor()
     bootstrapStep()
     bot.act()
@@ -503,7 +551,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     const settlement = { seconds: elapsed, lifeSeconds: elapsed - lifeStart, life, before: snapshot(),
       economy: economyAssessment(state, derived) }
     const outcome = ascendPacingState(state, derived)
-    Object.assign(settlement, { gain: num(outcome.gain), daoGain: num(outcome.daoGain), verified: outcome.verified })
+    Object.assign(settlement, { gain: num(outcome.gain), gainExact: outcome.gain.toString(), daoGain: num(outcome.daoGain), verified: outcome.verified })
     life++; lifeStart = elapsed; previousObservation = null
     settlement.after = snapshot()
     ascensions.push(settlement)
@@ -555,6 +603,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     Object.assign(adviceActions, savedAdviceActions || [])
     nextCheckpoint = saved.nextCheckpoint; checkpointRealm = saved.checkpointRealm
     restoreRuntimeCounters(state, saved.counters)
+    recordReach()
   }
   recorder?.setEnvironment(() => ({ lifeId: 1 + state.stats.breakthroughDeaths + state.stats.reincarnations + state.stats.ascensions,
     currentRealm: state.realm, targetRealm: state.realm + 1,
@@ -647,7 +696,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   if (options.details === 'decisions') E.recompute(state, derived)
   if (recorder) checkpointPath = saveCheckpoint()
   const recording = recorder ? recorder.finish(state, { completed: complete(), stopReason, elapsed: now, derived }) : null
-  return { strategy: options.contentBalance ? 'content-balance-v2' : PACING_STRATEGY, options, derived: control.derived || null, completed: complete(), stopReason,
+  return { strategy: options.contentBalance ? PACING_STRATEGY + '-advice' : PACING_STRATEGY, options, derived: control.derived || null, completed: complete(), stopReason,
     simulatedSeconds: elapsed, wallSeconds: (performance.now() - started) / 1000,
     cumulativeWallSeconds: (saved?.wallSpent || 0) + (performance.now() - started) / 1000,
     wallBudgetChanges,
@@ -661,7 +710,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       options.visits === 'waking' ? '每日前16小时在线、后8小时离线；不模拟工作等额外离开' : '共同开局15分钟，后续按指定上线窗口',
       'offline为有界近似；缺料／仓容时长按区间左端采样，不作精确因果分解',
       '只在真实飞升动作结算后记录ascensions；死亡与截止样本保留',
-      `全程主动转世至多${options.reincarnations}次，到达境界${options.reincarnateRealm}立即结算；作息不重启、随机流不重置、累计时间不清零`,
+      `计划转世${options.reincarnations}次，达到境界下标${options.reincarnateRealm}且在宗人数至少${options.reincarnatePopulation}人时结算。等待人数时暂停继续冲关，游戏时钟照常推进。`,
       `转世前香火准备=${options.reincarnatePreparation}；faith仅执行一次原有香火策略，不等待额外资源`,
       '在线tick批次仍为5秒；目标境界截止不计为飞升完成',
       `经济提示明细=${options.details}；decisions仅省略等待期提示计算，动作前及最终恢复完整派生`,

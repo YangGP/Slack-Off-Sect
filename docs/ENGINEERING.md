@@ -185,7 +185,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 | 命令 | 覆盖 |
 | --- | --- |
 | npm run check:encoding | BOM与文本换行 |
-| npm run smoke | 8组核心引擎动作，执行进程限时5秒 |
+| npm run smoke | 9组核心引擎动作，含住房与人口仙缘，执行进程限时5秒 |
 | npm run smoke -- --group=名称 | 单个功能组；--list 查看名称 |
 | npm run smoke:full | 完整引擎清单与架构检查，含长模拟及专项边界 |
 | npm run check:render | Vue SSR模板与警告 |
@@ -207,7 +207,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 
 | 命令 | 用途与参数 |
 | --- | --- |
-| npm run balance -- 24 0 | 固定小时数、初始仙缘；无事件、每5秒决策，资源快照 |
+| npm run balance -- 24 0 12345 | 小时数、初始仙缘、种子。默认每5秒决策，记录各境界人口和结算预览，见[工具说明](../tools/README.md) |
 | npm run audit:economy -- 6400 | 资源需求与去向；可选假设通用仓储，默认0；不含专属容量及仙缘倍率 |
 | npm run audit:save -- "存档路径.txt" | 只读存档仓容、自然产出、库房造价和下一境需求 |
 | npm run audit:crafts -- 24 0 | 加工链及指定研究边际提升；小时数、初始仙缘 |

@@ -4,8 +4,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { state, derived, view, actions, highlightCost, clearHighlight } from '@/game/store'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX, realmProductionBase } from '@/data/realms'
 import { DAO_HEART_DIVISOR } from '@/data/faith'
-import { breakthroughPreview, canAfford, realmProductionMultiplier, karmaMultipliers, canAttest } from '@/game/engine'
-import { fmt, fmtAmount, fmtCost, fmtPercent } from '@/game/format'
+import { breakthroughPreview, canAfford, realmProductionMultiplier, karmaMultipliers, baseKarmaForPopulation, canAttest } from '@/game/engine'
+import { fmt, fmtAmount, fmtCost, fmtInt, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyToNumber } from '@/game/decimal'
 import { enough as enoughOf } from '@/game/pricing'
 import { aidExtraText } from '@/game/effectsText'
@@ -52,7 +52,8 @@ const selectedAidBonus = computed(() =>
 /** 仙缘仓储加成：倍率减 1 留在 Decimal 域，转百分比前才转 Number */
 const karmaStorageBonus = computed(() => moneyToNumber(derived.karmaStorageMult.minus(1)))
 const affordable = computed(() => (cost.value ? canAfford(state, cost.value) : false))
-/** 结算的仙缘是金额（Decimal）：显示前统一走 fmtInt，不要直接拼对象 */
+const baseKarma = computed(() => baseKarmaForPopulation(state.disciples.total))
+const firstKarmaPopulation = CONFIG.KARMA_DISCIPLE_THRESHOLD + 1
 const gain = computed(() => view.ascendGain.value)
 const gainText = computed(() => fmtAmount(gain.value))
 const daoGain = computed(() => daoReward(state))
@@ -85,11 +86,11 @@ function ascend() {
 
 /**
  * 转世：化神期起可做，清空范围与飞升**完全一样**（连修真/技艺·法宝也不保留），
- * 只结算仙缘；具体收益取决于本世实际入库灵机及当前境界。
+ * 只结算仙缘；按重开前在宗弟子人数及仙缘加成计算。
  */
 function reincarnate() {
   const ok = window.confirm(
-    `转世会重置资源、弟子、建筑、修真、技艺·法宝与境界（与飞升相同），并获得 ${reincarnateGainText.value} 点仙缘。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。\n继续修到渡劫期可选择飞升，按弟子入宗后修为与同心度结算道果；仙缘仍按届时本世积累结算。确定转世吗？`,
+    `转世会重置资源、弟子、建筑、修真、技艺·法宝与境界（与飞升相同），并获得 ${reincarnateGainText.value} 点仙缘。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。\n继续修到渡劫期可选择飞升，按弟子入宗后修为与同心度结算道果；仙缘仍按届时在宗人数及加成结算。确定转世吗？`,
   )
   if (ok) actions.reincarnate()
 }
@@ -132,7 +133,7 @@ function reincarnate() {
                 <span>{{ fmtAmount(state.karma) }} <span class="dim">×{{ derived.karmaMult.toFixed(2) }}</span></span>
                 <template #heading>仙缘<span class="tip-right">永久加成</span></template>
                 <template #tip>
-                  <div class="tip-desc">转世与飞升带走的因果，下一世还在身上。</div>
+                  <div class="tip-desc">转世与飞升时，从第 {{ firstKarmaPopulation }} 名在宗弟子起，每人贡献 1 点基础仙缘。空房和历史人数峰值不计入。</div>
                   <div class="tip-section">加成倍率</div>
                   <div class="tip-row">
                     <span class="k">每点</span><span class="v good">全局产出 +{{ fmtPercent(CONFIG.KARMA_BONUS_PER_POINT) }}</span>
@@ -298,6 +299,18 @@ function reincarnate() {
       </table>
 
 
+      <div class="tip-row">
+        <span class="k">在宗弟子 {{ fmtInt(state.disciples.total) }} / {{ fmtInt(derived.maxDisciples) }}</span>
+        <span class="v" :class="baseKarma.isZero() ? 'dim' : 'good'">基础仙缘 {{ fmtAmount(baseKarma) }} 点</span>
+      </div>
+      <p class="small dim">
+        结算时从第 {{ firstKarmaPopulation }} 名在宗弟子起，每人贡献 1 点基础仙缘。
+        <template v-if="baseKarma.isZero()">
+          <span v-if="derived.maxDisciples < firstKarmaPopulation">居所还差 {{ firstKarmaPopulation - derived.maxDisciples }} 个名额，扩建后招到 {{ firstKarmaPopulation }} 人即可获得首点仙缘。</span>
+          <span v-else>再招 {{ firstKarmaPopulation - state.disciples.total }} 人可得首点仙缘。</span>
+        </template>
+        <template v-else-if="derived.maxDisciples > state.disciples.total">住满可得 {{ fmtAmount(baseKarmaForPopulation(derived.maxDisciples)) }} 点基础仙缘。</template>
+      </p>
       <div class="box-sub">转世</div>
       <div class="tip-row">
         <span class="k">门槛</span>
@@ -307,7 +320,6 @@ function reincarnate() {
       </div>
       <div class="tip-row">
         <span class="k">可得仙缘</span>
-        <!-- 门槛未达成时不要显示数字：那只是「按当前境界套公式」的值，玩家转不了世 -->
         <span v-if="canReincarnate" class="v good">{{ reincarnateGainText }} 点</span>
         <span v-else class="v dim">待修到 {{ REALMS[REINCARNATE_REALM_INDEX].name }} 结算</span>
       </div>
@@ -337,7 +349,7 @@ function reincarnate() {
       </div>
       <div class="tip-row">
         <span class="k">可得</span>
-        <!-- 同理：飞升要在渡劫期结算，境界没到就别报数字（越晚结算越值钱，写早了会误导） -->
+        <!-- 渡劫期再展示飞升可得的仙缘与道果。 -->
         <span v-if="ascendRealmOk" class="v good">{{ gainText }} 点仙缘 + {{ fmtAmount(daoGain) }} 颗道果</span>
         <span v-else class="v dim">待修到 {{ REALMS[ASCEND_REALM_INDEX].name }} 结算</span>
       </div>

@@ -17,7 +17,7 @@ if (args.includes('--help')) {
   --visits=active|quarter|hourly|three|waking --faith=off|growth
   --sample=1800 --wall-seconds=7200 --total-wall-seconds=28800
   --decision-seconds=5 --batch-actions=1
-  --reincarnations=0 --reincarnate-realm=7 --lives=1
+  --reincarnations=0 --reincarnate-realm=6 --reincarnate-population=0 --lives=1
   --resume=<checkpoint.json> [--wall-seconds=7200] [--total-wall-seconds=28800]
 All pacing options are supported; recording is mandatory. Outputs: .resource-records/<runId>/
 Resume the same compiled bundle without rebuilding or changing sources.`)
@@ -54,7 +54,7 @@ Resume the same compiled bundle without rebuilding or changing sources.`)
     if (positional[0] != null) forwarded.push(`--hours=${Number(positional[0]) === 0 ? 8760 : positional[0]}`)
     if (positional[1] != null) forwarded.push(`--seed=${positional[1]}`)
     const defaults = ['--hours=3024', '--seed=12345', '--wall-seconds=7200', '--record=true']
-    if (mode === 'reincarnate') defaults.push('--reincarnations=1', '--reincarnate-realm=7', '--stop-after-reincarnation=true')
+    if (mode === 'reincarnate') defaults.push('--reincarnations=1', '--stop-after-reincarnation=true')
     options = pacingOptions([...defaults, ...forwarded])
     if (!options.record) throw Error('balance:track requires --record=true')
     if (options.stopRealm) throw Error('Use audit:breakthrough for partial realm measurements; balance:track requires settlement')

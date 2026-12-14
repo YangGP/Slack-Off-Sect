@@ -9,7 +9,7 @@
 ~~~bash
 npm install
 npm run dev          # 开发预览 http://127.0.0.1:5273
-npm run check        # 日常检查：编码、8组核心引擎动作、SSR
+npm run check        # 日常检查：编码、9组核心引擎动作、SSR
 npm run check:full   # 按需完整回归，含长模拟、审计、启动与DOM
 npm run build        # 生产构建到 dist/
 npm run preview      # 预览构建结果
@@ -46,7 +46,7 @@ npm run audit:crafts -- 24 0               # 加工链与边际增益
 npm run audit:buildings                    # 前置、来源与容量可达性
 npm run audit:breakthrough -- aided 2 72   # 满配护道的真实引擎节奏样本
 npm run balance:track -- 0 12345          # 完整飞升测定、资源流水、阻塞与节奏报告
-npm run balance -- 24 0                    # 固定时长的资源快照
+npm run balance -- 24 0 12345              # 观察住宅、弟子、仙缘与资源，最多24游戏小时
 npm run balance:events -- 24               # 固定种子事件对照
 npm run balance:visits -- 24               # 持续操作与间歇上线
 ~~~

@@ -148,6 +148,10 @@ export function validateState(state, fresh) {
       const meta = buildingMeta({ buildings: { [id]: { stage } } }, id)
       const hasCost = !!(meta.upkeep || meta.upkeepQi != null || meta.upkeepEnergy != null)
       const out = { count: Math.floor(safeNumber(entry.count)), on: hasCost ? entry.on !== false : true }
+      // 首次读旧档时，现有住宅都按旧料单拆除。显式 0 表示已全部换成新建住宅。
+      if (meta.legacyHomeCost) {
+        out.legacyHomeCount = Math.floor(safeNumber(entry.legacyHomeCount, out.count, out.count))
+      }
       if (PRODUCTION_STAGES[id]) out.stage = stage
       if (!stage && entry.power === 'energy') out.power = 'energy'
       if (meta.boost) out.boost = entry.boost === true

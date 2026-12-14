@@ -2,10 +2,10 @@
 import { SECT_STORY } from '@/data/narrative'
 import HoverTip from '@/components/HoverTip.vue'
 import { computed } from 'vue'
-import { state, actions } from '@/game/store'
+import { state, actions, view } from '@/game/store'
 import { challengeQuote } from '@/game/engine'
 import { resourceName } from '@/data/resources'
-import { fmtCost, fmtPercent } from '@/game/format'
+import { fmtAmount, fmtCost, fmtPercent } from '@/game/format'
 const quote = computed(() => challengeQuote(state))
 const cost = computed(() => Object.entries(quote.value.cost).map(([id, n]) => `${resourceName(id)} ${fmtCost(n)}`).join('、'))
 const ready = computed(() => state.disciples.members.filter(m => m.realm >= 10 && m.finalReady).length)
@@ -13,7 +13,8 @@ function enter() {
   if (window.confirm(SECT_STORY.challenge + '\n\n进入全员飞升后，按本世人数峰值锁定目标，关闭逐出与常规招募，只补普通凡体新人；不能取消，可手动重置但不结新道果。进入挑战？')) actions.samsara('beginChallenge')
 }
 function resolve(reset) {
-  if (window.confirm(reset ? '重置本世，仅结仙缘，不新增道果；培养和本世准备清空。发起集体渡劫即使失败也结 25% 道果与全额仙缘，通常优于重置。继续？' : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仍结 25% 道果与全额仙缘；已投入的护道材料不退还。开始？`)) actions.samsara('resolveChallenge', reset)
+  const karma = fmtAmount(view.reincarnateGain.value)
+  if (window.confirm(reset ? `重置本世，按当前在宗人数结算 ${karma} 点仙缘，不新增道果；培养和本世准备清空。发起集体渡劫即使失败也结 25% 道果与全额仙缘，通常优于重置。继续？` : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仍结 25% 道果，按当前在宗人数获得 ${karma} 点仙缘；已投入的护道材料不退还。开始？`)) actions.samsara('resolveChallenge', reset)
 }
 </script>
 <template>

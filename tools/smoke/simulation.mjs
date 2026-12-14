@@ -12,6 +12,44 @@ import { newGame, newGameRunning } from './fixtures.mjs'
 import { createInitialState } from '../../src/game/state.js'
 import { setGameContext } from '../../src/game/context.js'
 import { createSeededRandom } from '../lib/measurement-state.mjs'
+import { createAuditContext } from '../lib/audit-context.mjs'
+import { measurePacing } from '../lib/pacing-scenario.mjs'
+import { housingRows } from '../lib/housing.mjs'
+import { REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
+
+export function populationPacing({ ok, section }) {
+  section('人口转世路线的等待、实际结算和报告')
+  // 只测边界。用模拟器自己的时钟和随机流构造断点，不把夹具时间当作自然进度。
+  const setup = measurePacing({ hours: 1 / 60, reincarnations: 1, reincarnatePopulation: 71,
+    stopAfterReincarnation: true, projects: 'none', seed: 12345 }, undefined, { stopAtSeconds: 5, includeRuntime: true })
+  const simulator = setup.runtimeState
+  const { state: s, derived: d } = simulator
+  s.realm = REINCARNATE_REALM_INDEX
+  s.buildings = { hut: { count: 2, on: true }, logHouse: { count: 11, on: true },
+    granary: { count: 20, on: true }, warehouse: { count: 50, on: true } }
+  Object.assign(s.upgrades, { homePlanning: true, buildingCode: true, spiritMortarArt: true })
+  Object.assign(s.resources, E.buildingCost(s, 'mansion'))
+  s.resources.qi = E.money(12000)
+  s.disciples.total = 70
+  s.disciples.peak = 100
+  s.arrivalTimer = 0
+  s.karma = s.resources.karma = E.money('2.5')
+  E.recompute(s, d)
+  const run = measurePacing({}, undefined, { resume: { simulator, options: setup.options } })
+  const rows = housingRows(run)
+  const arrival = rows.find(r => r.realm === REINCARNATE_REALM_INDEX && r.event === '首次到达')
+  const paid = rows.find(r => r.event === '转世')
+  ok('历史峰值不能触发转世，飞升尚未开放', arrival?.population === 70 && arrival.reincarnation === '0' &&
+    arrival.peak === 100 && arrival.ascension === null)
+  ok('满员时按真实报价扩建精舍', arrival?.capacity === 70 && arrival.homes.mansion === 0 &&
+    paid?.homes.mansion === 1 && paid.capacity === 80 && run.decisionSummary.buildingsBought.mansion === 1,
+    JSON.stringify({ arrival, paid, bought: run.decisionSummary.buildingsBought }))
+  ok('有空位仍等真实招募后才结算一次', run.completed && run.stopReason === 'reincarnations' &&
+    run.reincarnations.length === 1 && paid?.seconds > arrival?.seconds && paid.population === 71)
+  ok('预览、实得、余额与重开后状态一致', paid?.gain === '1' && paid.reincarnation === paid.gain &&
+    paid.balance === '2.5' && paid.after === '3.5' && run.final.housing.balance === paid.after &&
+    run.final.population === 0 && run.final.housing.capacity === 0)
+}
 
 export function botEarlyStorage({ ok, section }) {
   section('固定开局的灵木满仓与供气投资')
@@ -179,11 +217,13 @@ export function playerBot({ ok, section }) {
     createBot(s, d, { onlyBreakthrough: true, realmCost: () => ({ arrayDiagram: 3 }), breakthrough: () => false }).act()
     ok('知识加工按近期需求设目标而非无上限抢占灵机', E.moneyEq(s.craftTargets.drawArrayDiagram, 3) && E.moneyIsPositive(s.craftTargets.recordDaoNote) && E.moneyIsPositive(s.craftTargets.compileDaoTreatise))
   }
-  section('模拟玩家（机器人）短跑')
+  section('固定种子模拟玩家经营 12 小时')
   {
     // 机器人是「按 id 到条目列表里查表」的典型消费方，两层拆开后最容易在这里脱节，
     // 所以让它真跑一段：既验证查询口径，也验证参悟链不会把推进卡死。
-    const { state, derived } = newGame()
+    const { state, advance } = createAuditContext(12345)
+    const derived = E.createDerived()
+    E.recompute(state, derived)
     const bot = createBot(state, derived)
     let error = null
     // 顺手记录「玄铁/灵草 从开始产出到第一次被花掉」用了多久 —— 早期资源不能是死资源
@@ -193,7 +233,7 @@ export function playerBot({ ok, section }) {
     try {
       // 观察12小时：未进入的产业遵守解锁条件，已投产的材料能进入消费链。
       for (let t = 1; t <= 12 * 3600; t++) {
-        E.tick(state, derived, 1, { events: false })
+        E.tick(state, derived, 1, { events: false, startAt: advance(1) })
         if (t % 5 === 0) bot.act()
         if (t % 60 === 0) E.recompute(state, derived)
         for (const r of ['ore', 'herb']) {
@@ -222,7 +262,8 @@ export function playerBot({ ok, section }) {
       )
     }
     ok('机器人参悟出了东西', Object.keys(state.upgrades).length > 0, `${Object.keys(state.upgrades).length} 条`)
-    ok('机器人盖起了房子', state.stats.buildingsBuilt > 0, `${state.stats.buildingsBuilt} 座`)
+    ok('机器人建造了住宅且有弟子实际入住', derived.maxDisciples > 0 && state.disciples.total > 0 &&
+      state.disciples.total <= derived.maxDisciples, `${state.disciples.total}/${derived.maxDisciples}`)
 
     ok(
       '可参悟列表里的 id 都能查到条目',
@@ -239,7 +280,9 @@ export function playerBot({ ok, section }) {
 export function longRunningStability({ ok, section }) {
   section('长时挂机稳定性')
   {
-    const { state, derived } = newGame()
+    const { state, advance } = createAuditContext(12345)
+    const derived = E.createDerived()
+    E.recompute(state, derived)
     // 给一套中等规模的家底，再模拟 2 小时
     state.resources.qi = E.money(5000)
     state.resources.wood = E.money(5000)
@@ -261,7 +304,7 @@ export function longRunningStability({ ok, section }) {
     for (const r of RESOURCES) state.resources[r.id] = E.moneyMin(state.resources[r.id] ?? E.ZERO, derived.max[r.id])
     let nan = false
     for (let i = 0; i < 7200; i++) {
-      E.tick(state, derived, 1, { events: false })
+      E.tick(state, derived, 1, { events: false, startAt: advance(1) })
       if (i % 600 === 0) E.recompute(state, derived)
       for (const r of RESOURCES) {
         // 金额域的「不是数字」= 非有限 Decimal（NaN/±Infinity 都不该出现在库存里）。

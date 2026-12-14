@@ -1,4 +1,5 @@
 import { PROCESSING_STATIONS } from '../src/data/industry.js'
+import { nextHome } from './lib/housing.mjs'
 /**
  * 模拟玩家策略（供 tools/balance.mjs 与长测脚本共用）。
  *
@@ -38,7 +39,7 @@ export const PRIORITY = [
   // 否则新建筑永远不出现在推演里 —— 实测加进去之前，10 小时曲线一字不差）
   'spiritQuarry',
   'herbGarden',
-'warehouse',
+  'warehouse',
   'gate',
   'gatheringArray',
   'crystalArray',
@@ -380,6 +381,7 @@ export function createBot(state, derived, policy = {}) {
       if (!derived.unlockedBuildings.includes(id)) { reject(id, 'locked'); continue }
       const cost = E.buildingCost(state, id, 1)
       const meta = E.buildingMeta(state, id)
+      if (!E.checkNeeds(state, meta.needs)) { reject(id, 'prerequisites', cost); continue }
       // 攒破境前置研究期间：先别买吃这些资源的建筑，把手头那份攒够再去点研究。
       const required = E.countOf(state, id) < (requiredBuildings.get(id) || 0)
       if (policy.particleInvestments && state.realm === 5 && id === 'splitArray' &&
@@ -407,15 +409,7 @@ export function createBot(state, derived, policy = {}) {
       // 木料一旦被预留就再也买不起房，开局会永久停在无弟子状态。
       if (reserveCost && !required && !housing && !storageFix && !qiSupport && Object.keys(cost).some((k) =>
         moneyLt(money(state.resources[k] ?? ZERO).minus(cost[k]), reserveCost[k] ?? ZERO))) { reject(id, 'reserve', cost); continue }
-      // 开局自举期：按基础链的书写顺序放行 —— 伐木场 → 藏经阁 → 谷仓 → 首座采矿场，
-      // 其余吃木材的建筑先等一等，避免反复扩屋把开局木料花光。
-      // 藏经阁必须进链条：谷仓改挂藏经阁之后（且免研究），漏了它谷仓永远锁着，
-      // 木料也就永远花不出去 —— 实测 12 小时零参悟。
-      //
-      // 但这条锁必须留一个例外，否则会死锁：采矿场自己也要木材（前置还得先有谷仓），
-      // 而木材又被制作目标持续吃掉；于是"没采矿场 → 不许买任何吃木材的建筑 → 永远攒不出采矿场"，
-      // 人口住满、房子盖不了，推演能从 24 小时一路平到 96 小时。
-      // 例外 = 人口已住满、且这座建筑正是扩屋时放行：多一个人就多一份产出，扩屋永远是划算的。
+      // 这是机器人自选的采购顺序，实际硬前置由建造动作校验。
       const bootstrap = bootstrapTarget()
       const bootstrapLocked = bootstrap && !!cost.wood && id !== bootstrap
       if (bootstrapLocked) {
@@ -427,7 +421,8 @@ export function createBot(state, derived, policy = {}) {
       if (!E.canAfford(state, cost)) { reject(id, 'materials', cost); continue }
       let score = idx + E.countOf(state, id) * 0.6
       if (comfortOnly(E.buildingMeta(state, id)) && normalHabitability() < comfortFloor()) score -= 500
-      if (required) score -= 2000
+      // 满员且住宅是当前项目时，已备齐的建材优先落成，勿被上游设施花掉。
+      if (required) score -= housing ? 4000 : 2000
       // 下一境要的资源超过当前上限时，优先盖能扩这块仓储的建筑，否则会永久卡在仓储上限。
       if (shortRes.length) {
         const st = E.buildingMeta(state, id)?.effects?.storage
@@ -447,7 +442,7 @@ export function createBot(state, derived, policy = {}) {
     const bought = E.buyBuilding(state, derived, bestId, 1)
     policy.onBuildResult?.({ id: bestId, cost, bought, particleRateBefore, particleRateAfter: derived.net.qiParticle,
       immortalRateBefore, immortalRateAfter: E.resourceFlow(derived, 'immortalForce').net })
-    return true
+    return bought === 1
   }
 
   /**
@@ -593,7 +588,7 @@ export function createBot(state, derived, policy = {}) {
         for (const [res, amount] of Object.entries(cost || {})) rushDemand[res] = moneyMax(rushDemand[res] ?? ZERO, amount)
       }
       const requirements = breakthroughPrereqs()
-      for (const id of requirements.upgrades) include(E.UPGRADE_MAP[id]?.cost)
+      for (const id of requirements.upgrades) if (E.UPGRADE_MAP[id]) include(E.researchCost(state, E.UPGRADE_MAP[id]))
       for (const [id, count] of requirements.buildings) if (E.countOf(state, id) < count) include(E.buildingCost(state, id, 1))
       for (const id of derived.availableUpgrades) {
         const u = E.UPGRADE_MAP[id]
@@ -629,7 +624,7 @@ export function createBot(state, derived, policy = {}) {
       const demand = { ...(realmNeed() || {}) }
       for (const id of derived.availableUpgrades) {
         if (!wantsComfortUpgrade(E.UPGRADE_MAP[id])) continue
-        for (const [res, amount] of Object.entries(E.UPGRADE_MAP[id].cost)) demand[res] = moneyMax(demand[res] ?? ZERO, amount)
+        for (const [res, amount] of Object.entries(E.researchCost(state, E.UPGRADE_MAP[id]))) demand[res] = moneyMax(demand[res] ?? ZERO, amount)
       }
       for (const id of derived.unlockedBuildings) {
         if (!wantsComfortBuilding(E.buildingMeta(state, id))) continue
@@ -714,8 +709,10 @@ export function createBot(state, derived, policy = {}) {
       if (!prereq.has(id) && !storageFixIds.has(id)) continue
       const u = E.UPGRADE_MAP[id]
       // 仓容不足时先扩仓；不能一边攒永远装不下的费用，一边禁止买仓库。
-      if (u && Object.entries(u.cost).every(([r, v]) => moneyLte(v, derived.max[r] ?? ZERO)) && !E.canAfford(state, u.cost)) {
-        reserveCost = u.cost
+      if (!u) continue
+      const quote = E.researchCost(state, u)
+      if (Object.entries(quote).every(([r, v]) => moneyLte(v, derived.max[r] ?? ZERO)) && !E.canAfford(state, quote)) {
+        reserveCost = quote
         reserveSource = { kind: 'research', id }
         break
       }
@@ -865,18 +862,17 @@ export function createBot(state, derived, policy = {}) {
     buildStep(0, reserveCost, shortRes, requiredBuildings)
     tradeStep()
 
-    const housingNeed = state.disciples.total >= derived.maxDisciples
-      ? ['hut', 'logHouse', 'mansion', 'caveDwelling'].filter(id => derived.unlockedBuildings.includes(id))
-        .map(id => E.buildingCost(state, id, 1)).filter(cost => moneyGt(cost.wood ?? ZERO, 0))
-        .sort((a, b) => (a.wood ?? ZERO).cmp(b.wood ?? ZERO))[0]
-      : null
-
-    // 只暂停会侵占预留量的加工；库存充足时仍可准备突破材料的上游原料。
-    // 四档费用清单更短，若仅凭输入出现在预留表就禁做，会把固印所需晶银一起停掉。
-    const blocksCraft = (c) => reserveCost && Object.entries(c.cost).some(([k, amount]) =>
-      moneyGt(reserveCost[k] ?? ZERO, 0) &&
-      moneyLt(money(state.resources[k] ?? ZERO).minus(amount), reserveCost[k] ?? ZERO)) &&
-      !moneyGt(reserveCost[c.out] ?? ZERO, state.resources[c.out] ?? ZERO)
+    const housingNeed = nextHome(state, derived)?.cost
+    // 按整批扣料算可用份数。成品本身属于当前缺料时放行，避免锁死上游生产。
+    const craftLimit = (c, cost, limit) => {
+      if ((!reserveCost && !housingNeed) || moneyGt(reserveCost?.[c.out] ?? ZERO, state.resources[c.out] ?? ZERO)) return limit
+      for (const [id, amount] of Object.entries(cost)) {
+        const housing = id === 'wood' || id === 'rock' ? housingNeed?.[id] : null
+        const keep = moneyMax(reserveCost?.[id] ?? ZERO, housing ?? ZERO)
+        if (keep.gt(0) && amount.gt(0)) limit = E.moneyToCount(money(state.resources[id]).minus(keep).div(amount), limit)
+      }
+      return limit
+    }
 
     // 制作（灵石留一点灵气余量，别把阵徒的口粮也花掉）
     for (const c of CRAFTS) {
@@ -888,11 +884,9 @@ export function createBot(state, derived, policy = {}) {
       }
       if (rushDemand && moneyGte(state.resources[c.out] ?? ZERO, rushDemand[c.out])) continue
       // 攒破境前置期间：跳过会吃掉这些资源的配方（但它本身若产的就是要攒的资源，则放行）。
-      const savingWood = !(reserveCost && moneyGt(reserveCost[c.out] ?? ZERO, state.resources[c.out] ?? ZERO)) &&
-        housingNeed && moneyLt(state.resources.wood ?? ZERO, housingNeed.wood ?? ZERO) &&
-        moneyGt(c.cost.wood ?? ZERO, 0) &&
-        moneyGte(state.resources[c.out] ?? ZERO, housingNeed[c.out] ?? ZERO)
-      const blocked = blocksCraft(c) || savingWood
+      const cost = craftCost(derived, c)
+      const limit = craftLimit(c, cost, 10)
+      const blocked = limit === 0
       const order = state.craftOrders?.[c.id]
       if (order && order.paused !== !!blocked) E.manageCraftOrder(state, derived, c.id, blocked ? 'pause' : 'resume')
       if (blocked) continue
@@ -907,7 +901,7 @@ export function createBot(state, derived, policy = {}) {
         const cap = derived.max[rescue.watch] ?? ZERO
         const floor = moneyMax(cap.times(rescue.below), money(rescue.floor ?? 0))
         if (moneyGt(state.resources[rescue.watch] ?? ZERO, floor)) continue
-        if (E.canAfford(state, c.cost)) submitCraft(c.id)
+        if (E.canAfford(state, cost)) submitCraft(c.id)
         continue
       }
       const adv = ADVANCED_CRAFTS[c.id]
@@ -921,14 +915,14 @@ export function createBot(state, derived, policy = {}) {
         if (!enough) continue
         const cap = moneyMin(derived.max[c.out] ?? E.MONEY_INFINITY, moneyMax(adv.cap, craftDemand[c.out] ?? ZERO))
         if (moneyGte(state.resources[c.out] ?? ZERO, cap)) continue
-        if (E.canAfford(state, c.cost)) submitCraft(c.id)
+        if (E.canAfford(state, cost)) submitCraft(c.id)
         continue
       }
-      if (E.canAfford(state, c.cost)) {
+      if (E.canAfford(state, cost)) {
         const needed = target.gt(0)
           ? E.moneyToCount(ceilMoney(target.minus(state.resources[c.out] ?? ZERO).div(E.craftYield(derived, c))))
           : 10
-        submitCraft(c.id, Math.min(10, needed))
+        submitCraft(c.id, Math.min(limit, needed))
       }
     }
 
@@ -936,20 +930,7 @@ export function createBot(state, derived, policy = {}) {
     // 它按每份耗时一份一份地做，材料不够就先歇着，正好是玩家会做的事
     if (derived.autoCraftUnlocked) {
       state.settings.autoCraftOn = true
-      // 住满又买不起下一座居所时，先别把灵木全加工掉 —— 真人会停一下加工、先把房盖上。
-      //
-      // v0.2 的中段就卡在这：木屋 4/5（精舍的前置是 logHouse ≥ 5），第 5 座要约 1730 灵木，
-      // 而灵木 +24/秒的富余每一跳都被自动制作换成了木板/符箓 —— 永远攒不出来，
-      // 于是 24 到 72 小时一直停在"住满 44 人"。
-      const housingCapped = state.disciples.total >= (derived.maxDisciples || 0)
-      const homeCandidates = ['hut', 'logHouse', 'mansion', 'caveDwelling']
-        .filter((id) => derived.unlockedBuildings.includes(id))
-        .map((id) => ({ id, cost: E.buildingCost(state, id, 1) }))
-        .filter((x) => moneyGt(x.cost.wood ?? ZERO, 0))
-        .sort((x, y) => (x.cost.wood ?? ZERO).cmp(y.cost.wood ?? ZERO))
-      const savingForHome =
-        housingCapped && homeCandidates.length > 0 && moneyLt(state.resources.wood ?? ZERO, homeCandidates[0].cost.wood ?? ZERO)
-      const RESERVE_HOUSING = ['sawPlank', 'drawTalisman', 'assembleArrayBase']
+      // 自动加工和手动加工遵循同一份预留报价。
       for (const c of CRAFTS) {
         if (ADVANCED_CRAFTS[c.id]) {
           state.autoCraft[c.id] = false // 进阶配方按需手动制作，不能绕过库存与预留规则
@@ -957,7 +938,7 @@ export function createBot(state, derived, policy = {}) {
         }
         state.autoCraft[c.id] = derived.availableCrafts.includes(c.id) &&
           (!rushDemand || !!rushDemand[c.out]) &&
-          !blocksCraft(c) && !(savingForHome && RESERVE_HOUSING.includes(c.id))
+          craftLimit(c, craftCost(derived, c), 1) > 0
       }
     }
 

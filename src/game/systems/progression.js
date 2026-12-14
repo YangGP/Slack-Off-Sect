@@ -1,4 +1,5 @@
 import { withResourceAction } from '../resourceObservation'
+import { CONFIG } from '@/data/config'
 import { UPGRADE_MAP } from '@/data/upgrades'
 import { recompute } from './economy'
 import { isUpgradeUnlocked, canAfford, pushLog, payCost, isTreasureForged, refineCost, treasureLevel, treasureMult, realmCost, researchCost } from './core'
@@ -171,7 +172,7 @@ export function breakthrough(state, derived, options = {}, random = () => gameRa
   })
 }
 
-/** 本世**存下**的灵机（走 addResource，会被仓储上限截断；仙缘公式用的是它）——金额 */
+/** 本世**存下**的灵机（走 addResource，会被仓储上限截断）——金额 */
 export function lifeInsightOf(state) {
   return moneyMax(ZERO, state.stats?.lifeInsight ?? ZERO)
 }
@@ -191,26 +192,23 @@ export function canReincarnate(state) {
   return state.realm >= REINCARNATE_REALM_INDEX && !state.challenge?.active
 }
 
-/**
- * 仙缘结算公式（转世与飞升共用）：
- *   sqrt(本世累计灵机 ÷ 2000) × (1 + 境界 × 0.3) × (1 + 飞升加成) × (1 + 前世账簿修持)
- * 前世账簿直接提高仙缘结算所得，与道果的仙缘加成各自独立乘区。
- */
-export function settleKarma(state, derived, allowed) {
-  const insight = moneyMax(ZERO, state.stats?.lifeInsight ?? ZERO)
-  const base = insight.div(2000).sqrt()
-  const realmFactor = money(1 + state.realm * 0.3)
-  const daoBonus = ONE
+/** 空房和历史峰值不计入仙缘，出征或驻守的在册弟子照计。 */
+export function baseKarmaForPopulation(population) {
+  return money(Math.max(0, population - CONFIG.KARMA_DISCIPLE_THRESHOLD))
+}
+
+/** 转世、飞升、挑战重开及冲关身死均按重开前的在宗人数结算。 */
+export function settleKarma(state, derived) {
+  const base = baseKarmaForPopulation(state.disciples.total)
   const ledgerBonus = ONE.plus(karmaShopBonuses(state).insightBonus)
-  const gain = base.times(realmFactor).times(ONE.plus(derived.ascendBonus || 0)).times(daoBonus).times(ledgerBonus)
-  return moneyMax(allowed ? ONE : ZERO, gain)
+  return base.times(ONE.plus(derived.ascendBonus || 0)).times(ledgerBonus)
 }
 
 export function ascensionGain(state, derived) {
-  return settleKarma(state, derived, canAscend(state))
+  return settleKarma(state, derived)
 }
 
-/** 转世能拿多少仙缘（同一公式，门槛更低所以到手更少） */
+/** 转世能拿多少仙缘 */
 export function reincarnationGain(state, derived) {
-  return settleKarma(state, derived, canReincarnate(state))
+  return settleKarma(state, derived)
 }

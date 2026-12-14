@@ -208,7 +208,7 @@ export function normalizeState(state, { now = Date.now(), preferMembers = false 
 }
 
 /**
- * 飞升：重置本世进度，把本世积累折算成仙缘带走。
+ * 重开前结算在宗弟子的仙缘，重置后加入永久余额。
  *
  * 默认从空资源重修；购买「随身遗物」后按等级携带固定灵气与灵机。
  */

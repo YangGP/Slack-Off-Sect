@@ -72,13 +72,20 @@ export function resourceWriteCoverage() {
   walk('src/game/systems'); walk('src/modules')
   for (const path of paths) {
     const text = readFileSync(path, 'utf8')
-    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    let code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    // 弟子培养预览仅在浅拷贝上试扣。只豁免这条试算，仍检查同文件里的实际库存写入。
+    if (path === 'src/game/systems/disciples.js') {
+      code = code.replace(/^export function discipleBatchBreakthroughPreview\b[\s\S]*?^}/m, preview => {
+        if (!/const budget\s*=\s*{\s*resources:\s*{\s*\.\.\.state\.resources\s*}\s*}/.test(preview)) return preview
+        return preview.replace(/^\s*budget\.resources\[id\]\s*=\s*moneyAvailable\(budget\.resources\[id\] \?\? ZERO, amount\)\s*$/m, '')
+      })
+    }
     if (/\b\w+\.resources(?:\s*\[[^\]]+\]|\.\w+)?\s*(?:=(?!=)|\+=|-=)|Object\.assign\(\s*\w+\.resources/.test(code)) missing.push(path)
     const sources = [...new Set([...text.matchAll(/source:\s*['"]([^'"]+)['"]/g)].map(match => match[1]))]
     if (sources.length) sites.push({ path, sources })
   }
   return { sites, uninstrumentedRuntimeWrites: missing,
-    excluded: ['new-state initialization', 'save/migrations (not used for runtime resume)', 'store debug setter (not used by simulator)'] }
+    excluded: ['new-state initialization', 'disciple preview budget copy', 'save/migrations (not used for runtime resume)', 'store debug setter (not used by simulator)'] }
 }
 
 export function measurementSources() {

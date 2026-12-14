@@ -46,17 +46,18 @@ export function pacingSettlementAndBudget({ ok, section }) {
   const { state: s, derived: d } = newGame()
   ok('未到渡劫不能由测定器提前飞升', ascendPacingState(s, d) === null)
   s.realm = ASCEND_REALM_INDEX
-  s.disciples.total = 1
-  s.stats.lifeInsight = E.money(200000)
+  s.disciples.total = 80
+  s.buildings.mansion = { count: 8, on: true }
+  s.karma = s.resources.karma = E.money('1.25')
   s.dao = E.money('2.5')
   E.recompute(s, d)
   s.disciples.members[0].lifetimeCultivation = 360000
   s.disciples.members[0].loyalty = 0.8
-  const reward = daoReward(s), karma = E.money(s.karma), gain = E.ascensionGain(s, d)
+  const reward = daoReward(s)
   const settled = ascendPacingState(s, d)
   ok('真实贡献奖励超过1时仍验证通过，包含既有小数余额', reward.gt(1) && settled.verified &&
     settled.daoGain.eq(reward) && s.dao.eq(reward.plus('2.5')) && s.resources.dao.eq(s.dao))
-  ok('仙缘、计数与重置同时正确，不用虚构结算', s.karma.eq(karma.plus(gain)) && s.resources.karma.eq(s.karma) &&
+  ok('80人飞升实际增加10仙缘，保留已有小数余额', settled.gain.eq(10) && s.karma.eq('11.25') && s.resources.karma.eq(s.karma) &&
     s.stats.ascensions === 1 && s.realm === 0 && s.disciples.total === 0 && E.lifeInsightOf(s).isZero())
   const options = pacingOptions(['--hours=8760', '--wall-seconds=10', '--total-wall-seconds=30'])
   const cp = { options, simulator: { elapsed: 12345, wallSpent: 10 } }
@@ -227,16 +228,19 @@ export function researchAndAscension({ ok, close, section }) {
 
     const keptDaoHeart = E.money(123)
     s2.resources.daoHeart = keptDaoHeart
-    s2.stats.lifeInsight = E.money(2e6)
+    s2.achievements.firstHut = true
+    s2.buildings.mansion = { count: 8, on: true }
+    s2.disciples.total = 71
+    E.recompute(s2, d2)
     const gain = E.ascensionGain(s2, d2)
-    ok('飞升可获得仙缘', E.moneyIsPositive(gain), `实际 ${gain}`)
+    ok('71人在宗即使有空房也只结算一点仙缘', gain.eq(1), String(gain))
 
     resetForAscension(s2, gain)
     E.recompute(s2, d2)
     ok('飞升后境界归零', s2.realm === 0)
     ok('飞升后建筑清空', Object.keys(s2.buildings).length === 0)
     ok('飞升后保留仙缘', E.moneyEq(s2.karma, gain))
-    ok('飞升后保留成就', true)
+    ok('飞升后保留成就', s2.achievements.firstHut === true)
     ok('仙缘提供全局加成', E.moneyGt(d2.karmaMult, 1))
     ok('飞升次数 +1', s2.stats.ascensions === 1)
 
@@ -272,32 +276,37 @@ export function reincarnation({ ok, close, section }) {
       REALMS[state.realm].name + ' / 飞升需 ' + REALMS[ASCEND_REALM_INDEX].name,
     )
 
-    // 同一条公式：越晚结算越值钱
+    // 只统计结算时仍在宗的弟子。
     state.stats.lifeInsight = E.money(40000)
+    state.disciples.total = 70
+    E.recompute(state, derived)
+    ok('70 人即使积累灵机也没有仙缘', E.reincarnationGain(state, derived).isZero())
+    state.disciples.total = 71
     E.recompute(state, derived)
     const atShen = E.reincarnationGain(state, derived)
     state.realm = ASCEND_REALM_INDEX
     E.recompute(state, derived)
     const atDujie = E.ascensionGain(state, derived)
-    const gainRatio = E.moneyToNumber(atDujie.div(atShen))
-    ok('化神期转世能结算仙缘', E.moneyIsPositive(atShen), String(atShen))
-    ok('渡劫期飞升拿得更多（同一公式，门槛更高）', E.moneyGt(atDujie, atShen), atShen + ' → ' + atDujie)
-    ok('两者用同一条公式（境界因子 1+境界×0.3）', close(gainRatio, (1 + ASCEND_REALM_INDEX * 0.3) / (1 + REINCARNATE_REALM_INDEX * 0.3), 0.02), gainRatio.toFixed(3))
+    ok('第 71 人贡献 1 点仙缘', atShen.eq(1))
+    ok('相同人数与加成下转世和飞升收益相同', atDujie.eq(atShen))
 
     // 清空范围：与飞升完全一样（连修真 / 技艺·法宝 都不保留）
     const st = createInitialState()
     const dv = E.createDerived()
     E.recompute(st, dv)
-    st.buildings.hut = { count: 3, on: true }
+    st.buildings.hut = { count: 1, on: true }
+    st.buildings.mansion = { count: 9, on: true }
     st.upgrades.qiOrigin = true
     st.upgrades.qiArt = true
     st.treasureLevels.spiritBanner = 3
     st.resources.qi = E.money(1234)
-    st.disciples.total = 5
+    st.disciples.total = 92
     st.realm = REINCARNATE_REALM_INDEX
     st.karma = E.money(10)
     st.achievements.firstHut = true
-    const gain = 22
+    E.recompute(st, dv)
+    const gain = E.reincarnationGain(st, dv)
+    ok('92名弟子在宗的转世报价为22点', gain.eq(22))
     resetForReincarnation(st, gain)
     E.recompute(st, dv)
     ok('转世后境界回凡体', st.realm === 0, String(st.realm))
@@ -331,12 +340,12 @@ export function karmaSoftCap({ ok, close, section }) {
     ok('飞升结一颗道果', E.moneyEq(state.dao, 1), String(state.dao))
     ok('道果余额不再提升全局产出，首颗永久开启自动化', E.moneyEq(derived.daoMult, 1) && derived.daoAutomation)
 
-    // 道果反哺下层：同一份「本世灵机」，有 1 颗道果时仙缘多 10%
+    // 固定在宗人数，比较不同道果余额
     const probe = (dao) => {
       const s3 = createInitialState()
       const d3 = E.createDerived()
       s3.realm = REINCARNATE_REALM_INDEX
-      s3.stats.lifeInsight = E.money(40000)
+      s3.disciples.total = 80
       s3.dao = E.money(dao)
       E.recompute(s3, d3)
       return E.reincarnationGain(s3, d3)
@@ -477,7 +486,9 @@ export function breakthroughRisk({ ok, close, section }) {
     const [dead, dd] = setup(7)
     dead.achievements.firstQi = true
     dead.stats.bestRealm = 7
-    const gain = E.reincarnationGain(dead, dd).div(2)
+    dead.disciples.total = 81
+    E.recompute(dead, dd)
+    const gain = E.money('5.5')
     let roll = 0
     ok('炼虚失败可身死重开', !E.breakthrough(dead, dd, {}, () => roll++ === 0 ? 0.99 : 0) && dead.realm === 0)
     ok('只减半本次仙缘且不误计转世飞升', E.moneyEq(dead.karma, E.money(50).plus(gain)) && E.moneyEq(dead.dao, 2) && dead.stats.breakthroughDeaths === 1 && dead.stats.reincarnations === 0 && dead.stats.ascensions === 0)

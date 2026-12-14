@@ -107,8 +107,11 @@ try {
   {
     state.ui.tab = 'realm'
     state.realm = 6
-    state.karma = E.money(10)
-    state.stats.lifeInsight = E.money(40000)
+    state.karma = state.resources.karma = E.money(10)
+    state.disciples.total = 80
+    state.buildings = { mansion: { count: 9, on: true } }
+    state.upgrades = {}
+    state.stats.lifeInsight = E.ZERO
     state.resources.vow = E.money(10000)
     E.recompute(state, derived)
     const html = await renderToString(createSSRApp(App))
@@ -116,9 +119,11 @@ try {
     const dom = new JSDOM(html)
     const rows = [...dom.window.document.querySelectorAll('.tip-row')]
     const benefit = label => rows.find(row => row.textContent.includes(label))?.querySelector('.v')?.textContent.trim() || ''
-    ok('转世预览显示永久仙缘生产与仓储变化',
-      /^\+10\.00%\s*→\s*\+\d+\.\d{2}%$/.test(benefit('仙缘产出加成')) &&
-      /^\+0\.50%\s*→\s*\+\d+\.\d{2}%$/.test(benefit('仙缘仓储加成')) && !html.includes('NaN'))
+    ok('转世预览区分在宗80人与满员90人', benefit('在宗弟子').includes('基础仙缘 10.00 点') &&
+      benefit('可得仙缘') === '10.00 点' && dom.window.document.body.textContent.includes('住满可得 20.00 点基础仙缘'))
+    ok('余额由10点变为20点时展示实际产出与仓储变化',
+      benefit('仙缘产出加成') === '+10.00% → +20.00%' &&
+      benefit('仙缘仓储加成') === '+0.50% → +1.00%' && !html.includes('NaN'))
     dom.window.close()
     ok('现成愿力可证心时显示提醒且不自动兑换', html.includes('已有愿力可证心') && state.resources.vow.eq(10000) && state.karma.eq(10))
     state.resources.vow = E.money(9999)

@@ -6,28 +6,19 @@ import { KARMA_PERKS, KARMA_PERK_MAP } from '../../src/data/karmaShop.js'
 import { serialize, parseImport } from '../../src/game/save.js'
 import { newGame } from './fixtures.mjs'
 
-/**
- * 仙缘体系调整（方案A砍收益 + 方案C修持商店）的冒烟断言：
- * 新乘区刻度、购买与双写扣费、存档兼容、轮回保留、建筑折扣与离线上限接入。
- */
-export function karmaShop({ ok, close, section }) {
-  section('仙缘乘区新刻度（方案A）')
-  {
-    // 120/370/770 是实测参照玩家一/二/三轮转世的累计仙缘（第二轮起为估算）。
-    const m120 = E.karmaMultipliers(E.money(120))
-    ok('一转120点：产出 ×2.2（线性段，对齐猫国 Paragon 首轮量级）', m120.karmaMult.eq('2.2'), String(m120.karmaMult))
-    ok('一转120点：仓储 ×1.06', m120.karmaStorageMult.eq('1.06'), String(m120.karmaStorageMult))
-    const m370 = E.karmaMultipliers(E.money(370))
-    ok('二转370点：产出渐近段 ×2.9074（二转边际 +32%）', close(E.moneyToNumber(m370.karmaMult), 2.9074074, 1e-6), String(m370.karmaMult))
-    ok('二转370点：仓储线性段 ×1.185', m370.karmaStorageMult.eq('1.185'), String(m370.karmaStorageMult))
-    const m770 = E.karmaMultipliers(E.money(770))
-    ok('三转770点：产出 ×2.9627（接近 +200% 渐近上限）', close(E.moneyToNumber(m770.karmaMult), 2.9626866, 1e-6), String(m770.karmaMult))
-    ok('三转770点：仓储渐近段 ×1.3843（软上限 +50%）', close(E.moneyToNumber(m770.karmaStorageMult), 1.3842593, 1e-6), String(m770.karmaStorageMult))
-    ok('系数与软上限来自 CONFIG（0.01/2、0.0005/0.5）', CONFIG.KARMA_BONUS_PER_POINT === 0.01 && CONFIG.KARMA_BONUS_CAP === 2 &&
-      CONFIG.KARMA_STORAGE_PER_POINT === 0.0005 && CONFIG.KARMA_STORAGE_CAP === 0.5)
-  }
+/** 分别验证余额加成、真实消费、结算和持久化。 */
+export function karmaShop({ ok, section }) {
+  section('仙缘余额的生产与仓储软上限')
+  const linear = E.karmaMultipliers(150)
+  const capped = E.karmaMultipliers(200)
+  const stock = E.karmaMultipliers(1000)
+  ok('150 点恰好达到生产线性区末端', linear.karmaMult.eq('2.5'))
+  ok('200 点生产加成递减，仓储仍线性', capped.karmaMult.eq('2.75') && capped.karmaStorageMult.eq('1.1'))
+  ok('1000 点仓储加成递减，两种倍率均未突破上限', stock.karmaStorageMult.eq('1.4375') &&
+    stock.karmaMult.gt(capped.karmaMult) && stock.karmaMult.lt(1 + CONFIG.KARMA_BONUS_CAP) &&
+    stock.karmaStorageMult.lt(1 + CONFIG.KARMA_STORAGE_CAP))
 
-  section('仙缘修持购买与双写扣费（方案C）')
+  section('仙缘修持购买与双写扣费')
   {
     const { state: s, derived: d } = newGame()
     ok('无仙缘无轮迴时商店锁定', !E.karmaShopUnlocked(s))
@@ -86,17 +77,14 @@ export function karmaShop({ ok, close, section }) {
     const plainCount = probe(plain)
     const cutCount = probe(s)
     ok('同样资源下折扣可多买建筑', cutCount > plainCount, plainCount + ' → ' + cutCount)
-    // 拆除按名义价退款：买入打折、退款按名义价的一半，无套利
     s.resources.qi = E.money(240)
-    s.resources.wood = E.money(1000)
+    s.resources.wood = E.money(100)
     s.buildings.spiritField = { count: 1, on: true }
-    s.buildings.lumberYard = { count: 1, on: true } // 生产夹具预建伐木场。
     E.recompute(s, d)
-    ok('满足伐木场前置后实际建造茅屋成功', E.buyBuilding(s, d, 'hut', 1) === 1)
-    const beforeSell = E.money(s.resources.qi)
-    E.sellBuilding(s, d, 'hut', 1)
-    ok('拆除按名义价退款（买入打折退款不打折，无套利）', s.resources.qi.minus(beforeSell).eq(full.qi.times('0.5')),
-      String(s.resources.qi.minus(beforeSell)))
+    ok('聚灵阵后可按折扣价建茅屋', E.buyBuilding(s, d, 'hut') === 1 &&
+      s.resources.qi.eq(E.money(240).minus(cut.qi)) && s.resources.wood.eq(E.money(100).minus(cut.wood)))
+    ok('拆除返还折后造价的一半', E.sellBuilding(s, d, 'hut') === 1 &&
+      s.resources.qi.eq('176.25') && s.resources.wood.eq('74.5'))
   }
 
   section('结算接入：前世账簿与安魂符')
@@ -105,18 +93,18 @@ export function karmaShop({ ok, close, section }) {
       const s = createInitialState()
       const d = E.createDerived()
       s.realm = REINCARNATE_REALM_INDEX
-      s.stats.lifeInsight = E.money(200000)
+      s.disciples.total = 98
       Object.assign(s.karmaProgression.levels, levels)
       E.recompute(s, d)
       return { s, d }
     }
     const base = setup({})
-    ok('基准：炼虚转世得 28 点', E.reincarnationGain(base.s, base.d).eq(28), String(E.reincarnationGain(base.s, base.d)))
+    ok('基准：98 人转世得 28 点', E.reincarnationGain(base.s, base.d).eq(28), String(E.reincarnationGain(base.s, base.d)))
     const ledger = setup({ insightLedger: 4 })
-    ok('前世账簿满级让结算 ×1.32（28 → 36）', E.reincarnationGain(ledger.s, ledger.d).eq(36), String(E.reincarnationGain(ledger.s, ledger.d)))
+    ok('前世账簿满级让结算 ×1.32（28 → 36.96）', E.reincarnationGain(ledger.s, ledger.d).eq(36.96), String(E.reincarnationGain(ledger.s, ledger.d)))
     const charm = setup({ deathCharm: 3 })
-    ok('安魂符满级让身死保留从 50% 升至 62%（14 → 17）',
-      E.breakthroughPreview(charm.s, charm.d, {}).deathKarma.eq(17) &&
+    ok('安魂符满级让身死保留从 50% 升至 62%（14 → 17.36）',
+      E.breakthroughPreview(charm.s, charm.d, {}).deathKarma.eq(17.36) &&
       E.breakthroughPreview(base.s, base.d, {}).deathKarma.eq(14),
       String(E.breakthroughPreview(base.s, base.d, {}).deathKarma) + ' → ' + String(E.breakthroughPreview(charm.s, charm.d, {}).deathKarma))
   }

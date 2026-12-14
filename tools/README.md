@@ -10,7 +10,7 @@
 
 | 命令 | 职责 |
 | --- | --- |
-| `npm run check` | 日常：编码、8组核心引擎动作、SSR |
+| `npm run check` | 日常：编码、9组核心引擎动作、SSR |
 | `npm run check:full` | 按需完整：编码、审计、完整引擎、SSR、真实启动、DOM |
 | `npm run smoke` | 核心动作检查，执行进程限时5秒；用例位于 [smoke/](smoke/README.md) |
 | `npm run smoke -- --group=名称` | 只跑一个功能组，--list 查看名称 |
@@ -30,7 +30,7 @@
 
 | 命令示例 | 用途 |
 | --- | --- |
-| `npm run balance -- 24 0` | 参照玩家资源快照；小时数、仙缘，可继续指定种子和工业策略 |
+| `npm run balance -- 24 0 12345` | 按小时数、初始仙缘和种子观察经营。输出各境界的住宅、人口、仙缘与期末资源 |
 | `npm run audit:economy -- 6400` | 整件资源去向与假设仓容 |
 | `npm run audit:save -- "存档路径.txt"` | 只读重算存档：仓容、产出、超限、库房报价与破境需求 |
 | `npm run audit:crafts -- 24 0` | 加工链与指定研究的边际收益 |
@@ -55,13 +55,27 @@
 
 可达性闭包不估计耗时；独立加工能力不代表共享材料下的并发产量；固定概率风险模型不包含生产时间及转世增长。综合报告、资源审计和专项报告保留各自口径，不合并成一个混杂的模拟器。
 
-P1成对模式参数：`--hours`为总观察时长（大于0且不超过8760小时；`balance:track`的0参数映射到8760），`--seed`为1～uint32上限，`--outcomes=natural|guaranteed`，`--aids=full|none`，`--faith=off|growth`，`--visits=active|quarter|hourly|three|waking`，`--lives=1..5`为目标飞升次数，`--events=0|1`，`--labor=reference|active`，`--projects=stage|none`，`--specialization=on|off`，`--reserve=legacy|ready`。预留默认legacy保留旧策略；ready只在已有首屋且非凡体、其余破境材料齐备而仅缺灵气时保护该费用，避免日常制作反复花掉早期破境灵气。比较时只切换要研究的变量。阶段项目共用同一设施及产出门槛；与旧power／aided分别保留口径。
+## 住宅、人口与仙缘
+
+`balance` 与 `balance:track` 共用 `housing-karma-v1` 推进策略。轻量观察使用 `[小时=4] [初始仙缘=0] [种子=12345] [industry]`，支持 1 秒至 168 游戏小时，默认单次计算限时 600 秒。默认观察到时限或渡劫，不会自动飞升。`industry` 指定破境必成。初始仙缘支持小数，仅用于对照。完整测定的第二个位置参数是种子，不能指定初始余额。
+
+```powershell
+npm run smoke -- --group=populationPacing
+npm run balance -- 0.05 1.25 12345 --json
+npm run balance -- 24 0 12345 --mode=reincarnate --reincarnate-population=71
+```
+
+`--json` 在输出末行给出结果，`housingRows` 含各世首次到达的境界、实际结算和期末快照。金额为十进制字符串，未开放预览为 `null`，已开放但没有收益为 `"0"`。按在宗弟子数计算，空房和峰值只供对照。观察完成看 `reached`，真实结算完成看 `completed`。转世未达标、计算预算耗尽或中断会以退出码 2 结束。
+
+## 成对模拟参数
+
+`--hours` 为总观察时长（大于0且不超过8760小时，`balance:track`的0参数映射到8760），`--seed` 为0～uint32上限，`--outcomes=natural|guaranteed`，`--aids=full|none`，`--faith=off|growth`，`--visits=active|quarter|hourly|three|waking`，`--lives=1..5`为目标飞升次数，`--events=0|1`，`--labor=reference|active`，`--projects=stage|none`，`--specialization=on|off`，`--reserve=legacy|ready`。预留默认legacy保留旧策略；ready只在已有首屋且非凡体、其余破境材料齐备而仅缺灵气时保护该费用，避免日常制作反复花掉早期破境灵气。比较时只切换要研究的变量。阶段项目共用同一设施及产出门槛；与旧power／aided分别保留口径。
 
 共同开局15分钟，之后先离线再各次上线2分钟、每5秒行动；active持续在线。在线由真实tick内部逐秒推进，显式复用同一tick内满足条件的经济数据并省略中途提示明细，最终恢复完整派生；默认游戏在线路径不变，在线事件／缺供边界与默认逐秒结果由既有专项对照。离线使用游戏有界近似与实际上限，期间不研究／建造／凝愿／突破；事件与突破分离随机流。growth为有限投资策略：明确研究《凝愿法》，聚香5级／收愿1级及迎香礼，后期大乘愿典；预留近期破境和加工香火后凝愿，完整道心优先万民归心／应劫正愿，再考虑其他永久修持。不代表最优路线。
 
 `--visits=waking`：从开局起每日前16小时在线、后8小时离线，无额外15分钟开局；未模拟工作等其他离开。`--decision-seconds=5..3600`控制集中操作间隔（默认5秒），`--batch-actions=1..24`控制每次至多运行的参照机器人步骤数（默认1）。每步可能含备料、研究、建造与破境，并非一次点击；12步表示有限批量处理，不能当作真人已验证的操作负担。等待期间照常逐秒生产，不运行玩家决策；醒来立即操作。不同作息样本分别统计。
 
-主动转世路线：`--reincarnations=0..3`为全程主动转世次数上限（默认0），`--reincarnate-realm=6..9`为转世境界（默认6，即化神）。到达后通过真实转世动作结算仙缘，不给道果；作息、累计时钟与随机流不重启，每次转世保留结算前后状态和仙缘乘区。`--reincarnate-preparation=none|faith`默认none立即转世；faith在同一操作内先执行一次既有有限香火策略，兑现能当场证得的道心及永久修持，不赠资源或等待额外积累。之后从零重建并飞升；`--lives`仍指实际飞升次数，不把主动转世计作飞升。
+主动转世路线：`--reincarnations=0..3`为全程主动转世次数上限（默认0），`--reincarnate-realm=6..9`为转世境界（默认6，即化神）。`--reincarnate-population=0..100000` 为最低在宗人数，默认 0。到达指定境界后可以继续扩建和招募，达到人数才执行真实转世，结算仙缘且不给道果；作息、累计时钟与随机流不重启，每次转世保留结算前后状态和仙缘乘区。`--reincarnate-preparation=none|faith`默认none立即转世；faith在同一操作内先执行一次既有有限香火策略，兑现能当场证得的道心及永久修持，不赠资源或等待额外积累。之后从零重建并飞升；`--lives`仍指实际飞升次数，不把主动转世计作飞升。
 
 例：在上述waking命令追加`--events=1 --reincarnations=1 --reincarnate-preparation=faith`，测一次化神转世后的累计首飞。直接路线用`--reincarnations=0`。比较必须计入转世前耗时与重建，不能只比最后一世；同种子不是保证同一突破结果，重走境界会消耗更多随机抽样。
 
@@ -73,7 +87,7 @@ P1成对模式参数：`--hours`为总观察时长（大于0且不超过8760小�
 
 经济边际报价只读副本，区分已学研究贡献和下一座设施增量。各资源分别列回收自身投入的秒数，null代表没有该资源直接净增产；不相加异种资源，也不把瞬发手动加工解释为效率专精收益。净额包含当前自动加工耗料，仍受当前人口、库存、供给和季节限制，不能替代实际长期回本测量。
 
-完整飞升测定（`balance:track`）统一复用 `pacing-scenario.mjs` 与 `resource-recorder.mjs`，默认自然突破概率、满配可用护道、持续在线、关闭事件及香火投资；真实飞升后核对仙缘、贡献道果、镜像、计数和重置状态才算完成。兼容位置参数 `[hours] [seed]`，省略hours默认3024，0映射8760小时；单次计算默认7200秒，累计额度可显式设置。资源记录强制开启，按世次与境界访问导出阶段收支、支出去向、加工产量、截断／逸散／重置损失、缺料／仓容／加工状态时长、关键快照及节奏；金额保留十进制字符串。数据与检查点同存 `.resource-records/<runId>/`，支持原bundle恢复与只读重建。`--mode=reincarnate` 可在实际炼虚转世后结束。参数和边界见 [完整飞升测定](BALANCE-TRACKING.md#现有入口与参数)。
+完整飞升测定（`balance:track`）统一复用 `pacing-scenario.mjs` 与 `resource-recorder.mjs`，默认自然突破概率、满配可用护道、持续在线、关闭事件及香火投资；真实飞升后核对仙缘、贡献道果、镜像、计数和重置状态才算完成。兼容位置参数 `[hours] [seed]`，省略hours默认3024，0映射8760小时；单次计算默认7200秒，累计额度可显式设置。资源记录强制开启，按世次与境界访问导出阶段收支、支出去向、加工产量、截断／逸散／重置损失、缺料／仓容／加工状态时长、关键快照及节奏；金额保留十进制字符串。数据与检查点同存 `.resource-records/<runId>/`，支持原bundle恢复与只读重建。`--mode=reincarnate` 默认在化神实际转世后结束。旧炼虚路线请显式传 `--reincarnate-realm=7`。参数和边界见 [完整飞升测定](BALANCE-TRACKING.md#现有入口与参数)。
 
 ## 公共实现
 
@@ -92,7 +106,7 @@ P1成对模式参数：`--hours`为总观察时长（大于0且不超过8760小�
 
 ## 参照策略与统计边界
 
-既有 `p1-reincarnation-v13` 包含元婴回投、大乘仙灵力扩产比较和阶段项目建材补料，投资记录在 `decisionSummary.particleInvestments` 与 `immortalInvestments`。元婴以少量秘银互市启动凝晶，再建设本地产线；信符、工位及岗位均使用真实预算，不增加业务破境门槛。
+`housing-karma-v1` 延续旧策略 `p1-reincarnation-v13` 的元婴回投、大乘仙灵力扩产比较和阶段项目建材补料，投资记录在 `decisionSummary.particleInvestments` 与 `immortalInvestments`。元婴以少量秘银互市启动凝晶，再建设本地产线；信符、工位及岗位均使用真实预算，不增加业务破境门槛。
 
 稳定加工品以近期库存目标和定额保留调度，显式0表示主动不限量；百分比保留只用于有限容量。报告中无上限 `capacity` 写 JSON null，并由 `unlimitedCapacity` 标识，不能按0解释。可达性只检查有限前置容量，不求无限扩仓的不动点。
 

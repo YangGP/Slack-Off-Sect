@@ -24,7 +24,7 @@ export const REBUILD_PERK_ID = 'rebuildPact'
  *   storageRatio     有限容量加成（乘在仙缘仓储乘区之上）
  *   startKit         转世开局携带物资 { qi, insight }（每级固定数额）
  *   insightBonus     转世/飞升仙缘结算的独立加成（乘算）
- *   ascendBonus      转世/飞升仙缘加成（与轮回池/因果通感同层相加）
+ *   ascendBonus      转世/飞升仙缘加成（与因果池/因果通感同层相加）
  *   deathKeepBonus   身死保留仙缘比例加成（在 0.5 基础上加百分点）
  */
 export const KARMA_PERKS = [
@@ -73,13 +73,13 @@ export const KARMA_PERKS = [
   {
     id: 'samsaraPact', name: '轮回契', glyph: '契', baseCost: 18, growth: 1.5, max: 4,
     effect: { ascendBonus: 0.10 },
-    desc: '每级转世/飞升所得仙缘 +10%（满级 +40%），与轮回池、因果通感同层相加。',
+    desc: '每级转世/飞升所得仙缘 +10%（满级 +40%），与因果池、因果通感同层相加。',
     needs: { rebirths: 2 },
   },
   {
     id: 'deathCharm', name: '安魂符', glyph: '魂', baseCost: 12, growth: 1.5, max: 3,
     effect: { deathKeepBonus: 0.04 },
-    desc: '每级冲关身死时保留的仙缘 +4 个百分点（满级由 50% 提至 62%），失败也不至于两手空空。',
+    desc: '每级使冲关身死时本次仙缘的保留比例提高 4 个百分点，从 50% 至最高 62%。已有仙缘不受影响。',
     needs: {},
   },
   {"id":"constructionLineage","name":"营造法统","glyph":"营","baseCost":120,"growth":2,"max":5,"effect":{"buildingPriceReduction":0.002},"needs":{"ascensions":1},"desc":"地面建筑涨价率每级降低0.002，最低1.05；含灵能阶段，不含小界。"},

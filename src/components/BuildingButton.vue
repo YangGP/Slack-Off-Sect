@@ -117,7 +117,8 @@ const powerRow = computed(() => {
 })
 
 function sell() {
-  if (window.confirm(`确定拆除一座${meta.value.name}吗？只返还一半材料。`)) {
+  const refund = entry.value.legacyHomeCount === count.value ? '按旧版用料返还一半材料。' : '只返还一半材料。'
+  if (window.confirm(`确定拆除一座${meta.value.name}吗？${refund}`)) {
     actions.sell(meta.value.id, 1)
   }
 }

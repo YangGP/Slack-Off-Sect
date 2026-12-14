@@ -33,6 +33,7 @@ export const smokeChecks = [
   storage.warehouseConsolidation,
   buildings.buildingActions,
   buildings.buildingMaintenanceCompatibility,
+  buildings.housingKarma,
   buildings.spiritQuarryInfusion,
   economy.incomeBreakdown,
   disciples.discipleArrivals,
@@ -48,9 +49,11 @@ export const smokeChecks = [
   saves.saveSerialization,
   simulation.botDiplomacy,
   simulation.botEarlyStorage,
+  simulation.populationPacing,
   simulation.playerBot,
   simulation.longRunningStability,
   progression.reincarnation,
+  karmashop.karmaShop,
   progression.karmaSoftCap,
   research.researchUnlocks,
   catalog.resourceSourcesAndSinks,
@@ -82,6 +85,7 @@ export const smokeChecks = [
 export const quickSmokeChecks = [
   startup.initialState,
   buildings.buildingActions,
+  buildings.housingKarma,
   economy.incomeBreakdown,
   automation.automaticCrafting,
   crafting.manualCrafting,
@@ -89,3 +93,27 @@ export const quickSmokeChecks = [
   saves.saveSerialization,
   money.moneyDomain,
 ]
+
+// 使用导出名，避免打包时同名函数被改名后 --group 失效。独立检查漏登时直接报错。
+export function smokeGroups() {
+  const groups = new Map()
+  const suites = [startup, catalog, buildings, economy, disciples, simulation, storage, automation,
+    progression, research, crafting, events, saves, hunting, diplomacy, power, materials, money,
+    extensions, karmashop, samsara]
+  // 这三项由 huntingLoop 调用，也可以单独选择。
+  const nested = [hunting.huntSupplyRegression, hunting.instantHuntRegression, hunting.automaticHuntRegression]
+  for (const suite of suites) {
+    for (const [name, check] of Object.entries(suite)) {
+      if (typeof check !== 'function') continue
+      if (groups.has(name) || name === 'architecture') throw Error('重复检查组：' + name)
+      if (!smokeChecks.includes(check) && !nested.includes(check)) throw Error('完整检查漏登：' + name)
+      groups.set(name, check)
+    }
+  }
+  const registered = new Set(groups.values())
+  if (new Set(smokeChecks).size !== smokeChecks.length || smokeChecks.some(check => !registered.has(check)) ||
+    new Set(quickSmokeChecks).size !== quickSmokeChecks.length || quickSmokeChecks.some(check => !smokeChecks.includes(check))) {
+    throw Error('检查清单存在重复或未登记的函数')
+  }
+  return groups
+}

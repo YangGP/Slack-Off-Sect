@@ -660,14 +660,14 @@ export const actions = {
       }
     }
     if (ok) toast(`突破成功：${REALMS[state.realm].name}`, 'good')
-    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，仙缘减半，已重开${rebuildHint()}`, 'bad')
+    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，本次获得 ${fmtAmount(preview.deathKarma)} 点仙缘，已重开${rebuildHint()}`, 'bad')
     else toast('突破未成，请查看宗门纪事', 'bad')
     saveNow()
     return ok
   },
   /**
    * 转世重修：化神期起可做，清空的东西与飞升完全一样（资源 / 弟子 / 建筑 /
-   * 修真 / 技艺·法宝 / 境界），按本世累计灵机和境界等因素结算仙缘。
+   * 修真 / 技艺·法宝 / 境界），按当前在宗弟子数及仙缘加成结算仙缘。
    * 与飞升的分工见 docs/DESIGN.md「转世与飞升」。
    */
   reincarnate() {

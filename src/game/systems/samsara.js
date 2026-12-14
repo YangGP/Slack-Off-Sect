@@ -294,7 +294,7 @@ export function resolveChallenge(state, derived, reset = false) {
     pushLog(state, `全宗${state.challenge.target}名弟子共渡天劫，飞升圆满。当年许下的同行之愿，今日终于走到天门前。`, 'good')
     return { success: true }
   }
-  const karma = settleKarma(state, derived, true)
+  const karma = settleKarma(state, derived)
   const dao = reset ? ZERO : daoReward(state).times(SAMSARA.failedDaoRatio)
   resetForRebirth(state, karma, reset ? 'challengeReset' : 'challengeFailure', { daoGain: dao })
   recompute(state, derived)
