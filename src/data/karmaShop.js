@@ -22,7 +22,7 @@ export const REBUILD_PERK_ID = 'rebuildPact'
  *   researchInsightDiscount 普通研究直接灵机费用折扣
  *   offlineHours     离线收益上限（小时，与龟息功/定息法同层相加）
  *   storageRatio     有限容量加成（乘在仙缘仓储乘区之上）
- *   startKit         转世开局携带物资 { qi, insight }（每级固定数额）
+ *   startKit         转世开局携带物资 { qi, insight, wood, stone }（每级固定数额）
  *   insightBonus     转世/飞升仙缘结算的独立加成（乘算）
  *   ascendBonus      转世/飞升仙缘加成（与因果池/因果通感同层相加）
  *   deathKeepBonus   身死保留仙缘比例加成（在 0.5 基础上加百分点）
@@ -88,6 +88,41 @@ export const KARMA_PERKS = [
   {"id":"worldMaterialThrift","name":"仙材节用","glyph":"仙","baseCost":80,"growth":1.8,"max":5,"effect":{"worldBuildingDiscount":0.02},"needs":{"worldBlueprint":true},"desc":"小界采集、承载及专属设施建设材料每级减少2%，不含维护和配方。"},
   {"id":"refinementInsight","name":"祭器心得","glyph":"祭","baseCost":30,"growth":1.8,"max":5,"effect":{"refineInsightDiscount":0.03},"needs":{"bestRealm":4},"desc":"法宝祭炼灵机费用每级减少3%，不减炼成或其他材料。"},
   {"id":"archiveWorkflow","name":"典藏工序","glyph":"典","baseCost":30,"growth":1.8,"max":5,"effect":{"knowledgeCraftSpeed":0.1},"needs":{"bestRealm":5},"desc":"道札、道论、阵图自动加工效率每级+10%，不改变每份用料与产出。"},
+  {
+    id: 'omenBell', name: '灵讯钟', glyph: '钟', baseCost: 60, growth: 1, max: 1,
+    effect: { randomEventIntervalMul: 0.75 }, needs: { rebirths: 1 },
+    desc: '后续在线随机事件间隔×0.75；事件池含负面事件，可随时关闭此效果。',
+  },
+  {
+    id: 'openGates', name: '仙门声望', glyph: '门', baseCost: 80, growth: 1, max: 1,
+    effect: { arrivalBonus: 0.25 }, needs: { rebirths: 1 },
+    desc: '自动来人间隔缩短25%，各来源合计最多缩短80%。',
+  },
+  {
+    id: 'travelPack', name: '行囊扩充', glyph: '囊', baseCost: 40, growth: 1, max: 1,
+    effect: { startKit: { wood: 60, stone: 40 } }, needs: { rebirths: 1 },
+    desc: '下世开局携带灵木60、灵石40。',
+  },
+  {
+    id: 'rosterUnsealed', name: '名录初开', glyph: '录', baseCost: 10, growth: 1, max: 1,
+    effect: {}, needs: { rebirths: 1 },
+    desc: '提前查看门人名录（仅查看，不解锁其他权限）。',
+  },
+  {
+    id: 'wardSeal', name: '护山结界', glyph: '界', baseCost: 100, growth: 1, max: 1,
+    effect: { disasterGuard: 0.2 }, needs: { bestRealm: 5 },
+    desc: '所有灾害减免20%，与其他减免合计最多80%。',
+  },
+  {
+    id: 'rebuildAuto', name: '法契自启', glyph: '契', baseCost: 15, growth: 1, max: 1,
+    effect: {}, needs: { perks: ['rebuildPact'] },
+    desc: '下世自动启用重建法契，可手动暂停。',
+  },
+  {
+    id: 'rebuildArts', name: '重建·百艺', glyph: '艺', baseCost: 120, growth: 1, max: 1,
+    effect: {}, needs: { perks: ['rebuildPact'], bestRealm: 5 },
+    desc: '重开时记录法宝祭炼等级。重建时先炼成，再按实际费用逐级祭炼。',
+  },
 ]
 
 export const KARMA_PERK_MAP = Object.fromEntries(KARMA_PERKS.map(entry => [entry.id, entry]))

@@ -8,6 +8,58 @@ export const SAMSARA = {
   failedDaoRatio: 0.25, injurySeconds: 180, qiDecayFloor: 0.0005,
 }
 
+export const DAO_TREE = [
+  {
+    id: 'daoTree1', name: '尘根', cost: 3, growth: 1, max: 1, previous: null,
+    desc: '道果初种：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree2', name: '灵苗', cost: 5, growth: 1, max: 1, previous: 'daoTree1',
+    desc: '灵苗破土：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree3', name: '玄枝', cost: 8, growth: 1, max: 1, previous: 'daoTree2',
+    desc: '玄枝分叉：仙缘余额的产出与仓储加成每重+5%，并额外开放重建方案保存槽。',
+  },
+  {
+    id: 'daoTree4', name: '青叶', cost: 12, growth: 1, max: 1, previous: 'daoTree3',
+    desc: '青叶成荫：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree5', name: '琼花', cost: 18, growth: 1, max: 1, previous: 'daoTree4',
+    desc: '琼花绽放：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree6', name: '瑶实', cost: 27, growth: 1, max: 1, previous: 'daoTree5',
+    desc: '瑶实初结：仙缘余额的产出与仓储加成每重+5%，并额外开放重建分项开关。',
+  },
+  {
+    id: 'daoTree7', name: '神髓', cost: 40, growth: 1, max: 1, previous: 'daoTree6',
+    desc: '神髓凝练：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree8', name: '魂灯', cost: 60, growth: 1, max: 1, previous: 'daoTree7',
+    desc: '魂灯长明：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree9', name: '源池', cost: 90, growth: 1, max: 1, previous: 'daoTree8',
+    desc: '源池充盈：仙缘余额的产出与仓储加成每重+5%。',
+  },
+  {
+    id: 'daoTree10', name: '证道', cost: 135, growth: 1, max: 1, previous: 'daoTree9',
+    desc: '证道之果：仙缘余额的产出与仓储加成每重+5%，并解锁「十世长青」纪念。',
+  },
+]
+
+export function daoTreeDepth(state) {
+  let depth = 0
+  for (const node of DAO_TREE) {
+    if (daoLevel(state, node.id) > 0) depth += 1
+    else break
+  }
+  return depth
+}
+
 export const DAO_PERKS = [
   { id: 'energyRetention', name: '藏灵', max: 10, cost: 2, growth: 1.7, desc: '每级相对减少灵能自然逸散15%，不减少设施耗能。' },
   { id: 'cultivation', name: '修行沃土', max: 20, cost: 1, growth: 1.35, desc: '每级独立提高全宗弟子修炼速度25%。' },
@@ -23,6 +75,7 @@ export const DAO_PERKS = [
   {"id":"peacefulRecovery","name":"静养复元","cost":1,"growth":1.6,"max":5,"desc":"新发生猎杀伤病时长每级减少5%；不改变现有倒计时。"},
   {"id":"invitationReserve","name":"礼聘余裕","cost":2,"growth":2,"max":2,"desc":"礼聘机会容量每级+1；不补次数，不加快恢复。"},
   {"id":"personalAidThrift","name":"护道节用","cost":1,"growth":1.6,"max":5,"desc":"个人护道材料每级减少2%，不提高护道效果，不含终极准备。"},
+  ...DAO_TREE,
 ]
 export const DAO_PERK_MAP = Object.fromEntries(DAO_PERKS.map(p => [p.id, p]))
 export const WORLD_DEFS = [
@@ -73,6 +126,9 @@ export function normalizeSamsara(raw, state) {
   const result = createSamsara()
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const p of DAO_PERKS) result.levels[p.id] = count(raw.levels?.[p.id], p.max)
+    for (const node of DAO_TREE) {
+      if (node.previous && !result.levels[node.previous]) result.levels[node.id] = 0
+    }
     result.spent = moneyNonNegative(raw.spent)
     result.shopOpen = raw.shopOpen === true
     result.automation = raw.automation === true

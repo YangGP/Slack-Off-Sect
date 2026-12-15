@@ -17,8 +17,8 @@ import { EVENTS, EVENT_LEVELS, getEventLevel } from '../src/data/events.js'
 import { PROCESSING_STATIONS, PROCESSING_STATION_MAP, RECIPE_STATIONS } from '../src/data/industry.js'
 import { PRODUCTION_STAGES } from '../src/data/productionStages.js'
 import { WORLD_FACILITIES, WORLD_FACILITY_MAP } from '../src/data/worldFacilities.js'
-import { WORLD_MAP, DAO_PERKS } from '../src/data/samsara.js'
-import { KARMA_PERKS } from '../src/data/karmaShop.js'
+import { WORLD_MAP, DAO_PERKS, DAO_PERK_MAP } from '../src/data/samsara.js'
+import { KARMA_PERKS, KARMA_PERK_MAP } from '../src/data/karmaShop.js'
 
 const res = (id) => RESOURCES.find((r) => r.id === id)?.name || id
 
@@ -303,8 +303,8 @@ emit('报价=首价×增长率^当前等级，小数完整支付。道果区需�
 emit('| 商品 | id | 货币 | 首价 | 增长 | 上限 | 效果 | 额外永久条件 |')
 emit('| --- | --- | --- | --- | --- | --- | --- | --- |')
 for (const p of KARMA_PERKS) {
-  const n = p.needs || {}, gate = [n.realm != null ? `本世境界≥${REALMS[n.realm].name}` : '', n.bestRealm != null ? `历史境界≥${REALMS[n.bestRealm].name}` : '', n.rebirths ? `转世/飞升≥${n.rebirths}` : '', n.ascensions ? `飞升≥${n.ascensions}` : '', n.worldBlueprint ? '任一世界图纸' : ''].filter(Boolean).join('、') || '无'
+  const n = p.needs || {}, gate = [n.realm != null ? `本世境界≥${REALMS[n.realm].name}` : '', n.bestRealm != null ? `历史境界≥${REALMS[n.bestRealm].name}` : '', n.rebirths ? `转世/飞升≥${n.rebirths}` : '', n.ascensions ? `飞升≥${n.ascensions}` : '', n.worldBlueprint ? '任一世界图纸' : '', ...(n.perks || []).map(id => KARMA_PERK_MAP[id].name)].filter(Boolean).join('、') || '无'
   emit(`| ${p.name} | \`${p.id}\` | 仙缘 | ${p.baseCost} | ${p.growth} | ${p.max} | ${p.desc} | ${gate} |`)
 }
-for (const p of DAO_PERKS) emit(`| ${p.name} | \`${p.id}\` | 道果 | ${p.cost} | ${p.growth} | ${p.max} | ${p.desc} | 永久开店 |`)
+for (const p of DAO_PERKS) emit(`| ${p.name} | \`${p.id}\` | 道果 | ${p.cost} | ${p.growth} | ${p.max} | ${p.desc} | 永久开店${p.previous ? '、' + DAO_PERK_MAP[p.previous].name : ''} |`)
 flush(process.argv[2] || 'docs/TABLES.md')

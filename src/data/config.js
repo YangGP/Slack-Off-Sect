@@ -48,6 +48,10 @@ export const CONFIG = {
    * 仙缘仓储的软上限（+50%），限制永久仓储加成。
    */
   KARMA_STORAGE_CAP: 0.5,
+  BURN_PRODUCTION: 0.002,
+  BURN_PRODUCTION_CAP: 0.5,
+  BURN_STORAGE: 0.0001,
+  BURN_STORAGE_CAP: 0.25,
   /** 4.3：每卷道论提供的临时灵机仓容；总加成不超过基础上限的 100%。 */
   DAOTREATISE_INSIGHT_CAP: 2000,
   DAONOTE_INSIGHT_RATIO: 0.002,

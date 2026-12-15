@@ -41,6 +41,27 @@ export function rebuildUnlocked(state) {
   return perkLevel(state, REBUILD_PERK_ID) > 0
 }
 
+export function hasRebuildPlan(plan) {
+  return !!plan && (Object.values(plan.buildings).some(n => n > 0) || plan.upgrades.length > 0 ||
+    Object.values(plan.crafts).some(Boolean) || Object.values(plan.treasures || {}).some(n => n > 0))
+}
+
+export function memorialUnlocked(state) {
+  return state.samsara.completions > 0 || perkLevel(state, 'rosterUnsealed') > 0
+}
+
+export function burnKarma(state) {
+  if (!(state.stats?.ascensions >= 1) || !money(state.karma).gt(0)) return false
+  return withResourceAction(state, { type: 'burnKarma' }, () => {
+    const amount = money(state.karma)
+    const prevBurned = money(state.burnedKarma ?? ZERO)
+    state.karma = ZERO
+    state.burnedKarma = prevBurned.plus(amount)
+    setResourceValue(state, 'karma', ZERO, { source: 'karmaShop:burn' })
+    return true
+  })
+}
+
 /**
  * 永久修持下一级报价（仙缘）：baseCost × growth^level，小数完整保留。
  */
@@ -54,6 +75,7 @@ export function perkCost(state, id) {
 /** 仙缘修持前置（境界 / 轮迴数），与香火条目共用同一套判定语义。 */
 export function karmaNeedsMet(state, needs) {
   if (!needs) return true
+  if (needs.perks?.some(id => !perkLevel(state, id))) return false
   if (needs.realm != null && state.realm < needs.realm) return false
   if (needs.rebirths != null && rebirthCount(state) < needs.rebirths) return false
   if (needs.bestRealm != null && Math.max(state.realm, state.stats?.bestRealm || 0) < needs.bestRealm) return false
@@ -66,6 +88,7 @@ export function karmaNeedsMet(state, needs) {
 export function karmaNeedsText(state, needs) {
   const out = []
   if (!needs) return out
+  for (const id of needs.perks || []) if (!perkLevel(state, id)) out.push(`先修持《${KARMA_PERK_MAP[id].name}》`)
   if (needs.realm != null && state.realm < needs.realm) {
     out.push('境界达到' + (REALMS[needs.realm]?.name || needs.realm))
   }
@@ -81,7 +104,7 @@ export function karmaNeedsText(state, needs) {
 /** 仙缘页是否可进入：已有仙缘，或经历过任何一次转世/飞升。 */
 export function karmaShopUnlocked(state) {
   if (state.samsara?.automation || state.samsara?.shopOpen) return true
-  if (moneyMax(ZERO, state.karma ?? ZERO).gt(0)) return true
+  if (moneyMax(ZERO, state.karma ?? ZERO, state.burnedKarma ?? ZERO).gt(0)) return true
   if (KARMA_PERKS.some(meta => perkLevel(state, meta.id) > 0)) return true
   return rebirthCount(state) > 0
 }
@@ -95,6 +118,8 @@ export function karmaShopBonuses(state) {
   const out = {
     buildingDiscount: 0,
     karmaRatio: 0,
+    arrivalBonus: 0,
+    disasterGuard: 0,
     offlineHours: 0,
     storageRatio: 0,
     insightBonus: 0,
@@ -135,6 +160,7 @@ export function buyKarmaPerk(state, id) {
 function buyPerk(state, id) {
   const meta = KARMA_PERK_MAP[id]
   if (!meta) return false
+  if (id === 'rosterUnsealed' && memorialUnlocked(state)) return false
   if (!karmaNeedsMet(state, meta.needs)) return false
   const level = perkLevel(state, id)
   if (level >= meta.max) return false

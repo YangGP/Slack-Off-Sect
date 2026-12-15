@@ -11,7 +11,7 @@ import { REALMS } from '@/data/realms'
 import { IS_DEV_PREVIEW } from '@/game/deployment'
 import { isModuleEnabled } from '@/data/modules'
 import { MODULE_UI } from '@/modules/uiRegistry'
-import { isHuntPageAvailable, isDiplomacyUnlocked } from '@/game/engine'
+import { memorialUnlocked, isHuntPageAvailable, isDiplomacyUnlocked } from '@/game/engine'
 import ResourcePanel from './components/ResourcePanel.vue'
 import TabNav from './components/TabNav.vue'
 import SectPanel from './components/SectPanel.vue'
@@ -60,7 +60,7 @@ const corePanels = {
 /** 核心面板 + 已启用模块贡献的面板（模块关闭时不挂载） */
 const panels = computed(() => {
   const out = { ...corePanels }
-  if (!(state.samsara.completions > 0)) delete out.memorial
+  if (!memorialUnlocked(state)) delete out.memorial
   for (const m of MODULE_UI) {
     if (m.id === 'hunting' && !isHuntPageAvailable(state)) continue
     if (m.id === 'diplomacy' && !isDiplomacyUnlocked(state)) continue

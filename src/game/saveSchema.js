@@ -26,9 +26,9 @@ const CORE_SAVE_FIELDS = [
   'disciples', 'arrivalTimer', 'totalDays', 'treasureLevels', 'craftTimers', 'craftOrders',
   'uncappedCraftVersion', 'warehouseCapacityVersion', 'legacyWarehouseCounts', 'warehouseMergeVersion', 'legacyStorage', 'batchCraftVersion', 'qiLiquidVersion', 'alchemyProgressionVersion', 'scriptureArchiveVersion', 'beastRetirementVersion', 'buildings', 'starterHutBuilt', 'starterHutStanding', 'upgrades',
   'upgradeEnabled', 'achievements', 'craftProgress', 'autoCraft', 'craftTargets', 'realm', 'legacyNineTurnPill',
-  'karma', 'dao', 'habitabilityPenalty', 'starvationTimer', 'leaveTimer', 'buffs',
+  'karma', 'burnedKarma', 'dao', 'habitabilityPenalty', 'starvationTimer', 'leaveTimer', 'buffs',
   'pendingChoice', 'affairs', 'log', 'logSeq', 'nextEventAt', 'stats', 'settings', 'analytics', 'ui',
-  'ruleset', 'faithProgression', 'karmaProgression', 'samsara', 'worlds', 'challenge', 'invitations', 'invitationTimer', 'rebuild',
+  'ruleset', 'faithProgression', 'karmaProgression', 'samsara', 'worlds', 'challenge', 'invitations', 'invitationTimer', 'rebuild', 'rebuildSlot', 'rebuildOptions',
 ]
 export const SAVE_FIELDS = [...CORE_SAVE_FIELDS, ...moduleSaveKeys()]
 
@@ -69,7 +69,7 @@ export function assertSaveShape(data) {
   }
   for (const key of ['resources', 'buildings', 'disciples', 'stats', 'settings', 'ui',
     'peak', 'upgrades', 'upgradeEnabled', 'achievements', 'autoCraft', 'craftTargets', 'legacyStorage',
-    'craftTimers', 'craftQueue', 'craftOrders', 'craftProgress', 'treasureLevels', 'affairs', 'faithProgression', 'karmaProgression', 'samsara', 'worlds', 'challenge', 'rebuild', 'legacyWarehouseCounts', ...moduleSaveKeys()]) {
+    'craftTimers', 'craftQueue', 'craftOrders', 'craftProgress', 'treasureLevels', 'affairs', 'faithProgression', 'karmaProgression', 'samsara', 'worlds', 'challenge', 'rebuild', 'rebuildSlot', 'rebuildOptions', 'legacyWarehouseCounts', ...moduleSaveKeys()]) {
     if (data[key] != null && !isRecord(data[key])) throw new Error(`存档结构冲突：${key}`)
   }
   for (const key of ['jobs']) {
@@ -100,6 +100,17 @@ const numericMap = (values, catalog, integer = false) => Object.fromEntries(
 )
 const flags = (values, catalog) => Object.fromEntries(Object.entries(values || {})
   .filter(([id, value]) => Object.hasOwn(catalog, id) && value === true))
+function normalizeRebuild(plan) {
+  const treasures = numericMap(plan.treasures, UPGRADE_MAP, true)
+  return {
+    active: false,
+    buildings: numericMap(plan.buildings, BUILDING_MAP, true),
+    upgrades: (Array.isArray(plan.upgrades) ? plan.upgrades : []).filter(id => typeof id === 'string' && Object.hasOwn(UPGRADE_MAP, id)),
+    crafts: flags(plan.crafts, CRAFT_MAP),
+    treasures: Object.fromEntries(Object.entries(treasures).filter(([id, n]) => n > 0 && UPGRADE_MAP[id].kind === 'treasure')),
+  }
+}
+
 /** 模块始终启用，旧档关闭标记统一归一为 true。 */
 const sanitizeModuleFlags = () => Object.fromEntries(MODULES.map(m => [m.id, true]))
 
@@ -119,8 +130,10 @@ export function validateState(state, fresh) {
   result.invitations = Math.floor(safeNumber(result.invitations, 3, invitationCapacity(result)))
   result.invitationTimer = safeNumber(result.invitationTimer, 0, 21600)
   const plan = isRecord(result.rebuild) ? result.rebuild : fresh.rebuild
-  result.rebuild = { active: plan.active === true && rebuildUnlocked(result), buildings: numericMap(plan.buildings, BUILDING_MAP, true),
-    upgrades: (Array.isArray(plan.upgrades) ? plan.upgrades : []).filter(id => Object.hasOwn(UPGRADE_MAP, id)), crafts: flags(plan.crafts, CRAFT_MAP) }
+  result.rebuild = normalizeRebuild(plan)
+  result.rebuild.active = plan.active === true && rebuildUnlocked(result)
+  result.rebuildSlot = isRecord(result.rebuildSlot) ? normalizeRebuild(result.rebuildSlot) : null
+  result.rebuildOptions = Object.fromEntries(Object.keys(fresh.rebuildOptions).map(key => [key, result.rebuildOptions?.[key] !== false]))
   // 兼容旧档模块字段：已注册模块统一启用
   const moduleFlags = sanitizeModuleFlags(state.settings?.modules)
   for (const key of ['createdAt', 'lastTickAt', 'lastSaveAt', 'nextEventAt']) {
@@ -131,6 +144,7 @@ export function validateState(state, fresh) {
   }
   // 永久货币保留小数，顶层字段为权威来源，resources 中的镜像同步为同值。
   result.karma = moneyValue(result.karma)
+  result.burnedKarma = moneyValue(result.burnedKarma)
   result.dao = moneyValue(result.dao)
   result.realm = Number.isInteger(result.realm) && result.realm >= 0 && result.realm < REALMS.length ? result.realm : 0
   result.habitabilityPenalty = Number.isFinite(result.habitabilityPenalty) ? Math.max(-60, Math.min(0, result.habitabilityPenalty)) : 0
@@ -198,7 +212,7 @@ export function validateState(state, fresh) {
   }
   result.log = result.log.filter(entry => isRecord(entry) && typeof entry.text === 'string')
     .map(entry => ({ ...entry, id: safeNumber(entry.id), at: safeNumber(entry.at) }))
-  for (const key of ['autosave', 'autoCraftOn', 'autoTalentJobs', 'offlineProgress', 'analyticsEnabled', 'sectBreakthroughReserve', 'autoBreakthrough']) {
+  for (const key of ['autosave', 'omenBellEnabled', 'autoCraftOn', 'autoTalentJobs', 'offlineProgress', 'analyticsEnabled', 'sectBreakthroughReserve', 'autoBreakthrough']) {
     result.settings[key] = typeof result.settings[key] === 'boolean' ? result.settings[key] : fresh.settings[key]
   }
   result.settings = Object.fromEntries(Object.keys(fresh.settings).map(key => [key, result.settings[key] ?? fresh.settings[key]]))

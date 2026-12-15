@@ -4,7 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { state, derived, view, actions, highlightCost, clearHighlight } from '@/game/store'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX, realmProductionBase } from '@/data/realms'
 import { DAO_HEART_DIVISOR } from '@/data/faith'
-import { breakthroughPreview, canAfford, realmProductionMultiplier, karmaMultipliers, baseKarmaForPopulation, canAttest } from '@/game/engine'
+import { breakthroughPreview, canAfford, realmProductionMultiplier, permanentMultipliers, baseKarmaForPopulation, canAttest } from '@/game/engine'
 import { fmt, fmtAmount, fmtCost, fmtInt, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyToNumber } from '@/game/decimal'
 import { enough as enoughOf } from '@/game/pricing'
@@ -66,8 +66,8 @@ const reincarnateGain = computed(() => view.reincarnateGain.value)
 const reincarnateGainText = computed(() => fmtAmount(reincarnateGain.value))
 const canReincarnate = computed(() => view.canReincarnate.value)
 const reincarnationEffects = computed(() => ({
-  before: karmaMultipliers(state.karma),
-  after: karmaMultipliers(money(state.karma).plus(reincarnateGain.value)),
+  before: permanentMultipliers(state),
+  after: permanentMultipliers(state, money(state.karma).plus(reincarnateGain.value)),
 }))
 const unusedDaoHeart = computed(() => canAttest(state) && money(state.resources.vow).gte(DAO_HEART_DIVISOR))
 const karmaEffectText = value => '+' + fmtPercent(moneyToNumber(value.minus(1)), 2)
@@ -134,7 +134,7 @@ function reincarnate() {
                 <template #heading>仙缘<span class="tip-right">永久加成</span></template>
                 <template #tip>
                   <div class="tip-desc">转世与飞升时，从第 {{ firstKarmaPopulation }} 名在宗弟子起，每人贡献 1 点基础仙缘。空房和历史人数峰值不计入。</div>
-                  <div class="tip-section">加成倍率</div>
+                  <div class="tip-section">余额加成 · 道树与燃缘另计</div>
                   <div class="tip-row">
                     <span class="k">每点</span><span class="v good">全局产出 +{{ fmtPercent(CONFIG.KARMA_BONUS_PER_POINT) }}</span>
                   </div>
@@ -187,7 +187,7 @@ function reincarnate() {
       <HoverTip label="破境"><template #tip>
           <p>辅助方案可叠加，须备齐整组材料，费用另加于基础材料，换境后需重新选择。每次尝试均消耗全部投料，失败不退回。</p>
           <p v-if="!preview.tribulation">失败无额外惩罚，不损失修为。</p>
-          <p v-else>突破失败后：身死 {{ fmtPercent(preview.deathOnFailure) }}、退境 {{ fmtPercent(preview.regressionOnFailure) }}、保境 {{ fmtPercent(preview.holdOnFailure) }}（合计 100%，以本次突破失败为前提；单次总风险见下方概率）。身死清空范围同转世，保留已有仙缘、道果、道心、永久修持、成就与累计统计；本次仙缘保留 {{ fmtPercent(preview.deathKeepRatio) }}，不结道果。存活则另扣突破所用库存材料的 2%，全局产出降低 5% 持续 120 秒（重复失败只刷新时间）。</p>
+          <p v-else>突破失败后：身死 {{ fmtPercent(preview.deathOnFailure) }}、退境 {{ fmtPercent(preview.regressionOnFailure) }}、保境 {{ fmtPercent(preview.holdOnFailure) }}（合计 100%，以本次突破失败为前提；单次总风险见下方概率）。身死清空范围同转世，保留已有仙缘、燃缘、道果、道心、永久修持、成就与累计统计；本次仙缘保留 {{ fmtPercent(preview.deathKeepRatio) }}，不结道果。存活则另扣突破所用库存材料的 2%，全局产出降低 5% 持续 120 秒（重复失败只刷新时间）。</p>
         </template></HoverTip><span class="hint">{{ next ? '下一境：' + next.name : '已至此界尽头' }}</span>
     </div>
     <div class="box-body">
@@ -278,7 +278,7 @@ function reincarnate() {
       <HoverTip label="转世与飞升"><template #tip>
           <p>{{ SECT_STORY.ascension }}</p>
           <p>两者清空范围相同，都结算仙缘；飞升按弟子入宗后修为与同心度结算道果。转世并非飞升门槛。</p>
-          <p>重置：资源、弟子、建筑、修真、技艺·法宝（含祭炼等级）、制作进度、境界。保留：成就、仙缘、道果、道心与永久修持、累计统计与宗门纪事。</p>
+          <p>重置：资源、弟子、建筑、修真、技艺·法宝（含祭炼等级）、制作进度、境界。保留：成就、仙缘、燃缘、道果、道心与永久修持、累计统计与宗门纪事。</p>
         </template></HoverTip>
     </div>
     <div class="box-body">
@@ -330,7 +330,7 @@ function reincarnate() {
             <span class="v">{{ karmaEffectText(reincarnationEffects.before.karmaMult) }} → {{ karmaEffectText(reincarnationEffects.after.karmaMult) }}</span>
           </div>
           <div class="tip-row">
-            <HoverTip label="仙缘仓储加成" description="仓储加成仅作用于有上限资源，加工品不受仓容限制。仅比较永久仙缘的加成；境界、建筑与研究需要重修，道心和永久修持保留。" />
+            <HoverTip label="仙缘仓储加成" description="仓储加成仅作用于有上限资源，加工品不受仓容限制。包含道树、燃缘与因果田，仅比较永久加成；境界、建筑与研究需要重修，道心和永久修持保留。" />
             <span class="v">{{ karmaEffectText(reincarnationEffects.before.karmaStorageMult) }} → {{ karmaEffectText(reincarnationEffects.after.karmaStorageMult) }}</span>
           </div>
           <p v-if="unusedDaoHeart" class="small">已有愿力可证心；请先前往香火页处理。转世会清空愿力，不会自动证心。</p>

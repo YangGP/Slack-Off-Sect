@@ -15,7 +15,7 @@ import { createInitialState, resetForAscension, resetForReincarnation } from './
 import * as E from './engine'
 import { atLeast } from './numbers'
 import { ZERO, money, moneyFinite, moneyIsPositive, moneyNonNegative, moneySum } from './decimal'
-import { fmtAmount, fmtCost } from './format'
+import { fmtAmount, fmtCost, fmtFixed } from './format'
 import { cloneRuntime } from './clone'
 import { createSaveRepository, exportSave, parseImport, saveVersionNotice } from './save'
 import { createGame, createRuntime } from './runtime'
@@ -361,7 +361,8 @@ export function toast(text, kind = 'info') {
 }
 
 function rebuildHint() {
-  if (!Object.keys(state.rebuild.buildings).length) return ''
+  if (!E.hasRebuildPlan(state.rebuild)) return ''
+  if (state.rebuild.active) return '。重建已自动启用，可在仙途商店暂停'
   return E.rebuildUnlocked(state)
     ? '。重建已暂停，可在仙途商店启用'
     : '。可在仙途商店修持《重建法契》解锁重建'
@@ -851,6 +852,28 @@ export const actions = {
     saveNow()
     return true
   },
+  burnKarma() {
+    if (!(state.stats.ascensions >= 1) || !state.karma.gt(0)) return false
+    const amount = state.karma
+    const after = E.burnPreview(state, derived)
+    if (!window.confirm([
+      `将全部 ${fmtAmount(amount)} 仙缘转为燃缘？余额将归零，无法撤回。`,
+      `仙缘产出 ×${fmtFixed(derived.karmaMult, 4)} → ×${fmtFixed(after.karmaMult, 4)}`,
+      `有限仓储 ×${fmtFixed(derived.karmaStorageMult, 4)} → ×${fmtFixed(after.karmaStorageMult, 4)}`,
+      '燃缘不可消费。新获得的仙缘仍可用于修持。',
+    ].join('\n'))) return false
+    if (!state.karma.eq(amount) || !E.burnKarma(state)) return false
+    E.recompute(state, derived)
+    E.pushLog(state, `将 ${fmtAmount(amount)} 仙缘化为燃缘，累计 ${fmtAmount(state.burnedKarma)}。`, 'realm')
+    saveNow()
+    return true
+  },
+  setOmenBell(value) {
+    if (!E.perkLevel(state, 'omenBell')) return false
+    state.settings.omenBellEnabled = value === true
+    saveNow()
+    return true
+  },
   buyKarmaPerk(id) {
     if (!E.buyKarmaPerk(state, id)) return false
     E.recompute(state, derived)
@@ -876,8 +899,31 @@ export const actions = {
     saveNow()
     return result
   },
+  saveRebuildSlot() {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 3 || !E.hasRebuildPlan(state.rebuild)) return false
+    if (state.rebuildSlot && !window.confirm('覆盖已保存的跨世重建方案？')) return false
+    state.rebuildSlot = { ...cloneRuntime(state.rebuild), active: false }
+    saveNow()
+    toast('已保存当前重建目标', 'good')
+    return true
+  },
+  loadRebuildSlot() {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 3 || !E.hasRebuildPlan(state.rebuildSlot)) return false
+    if (!window.confirm('用保存的方案替换当前重建目标并暂停重建？已完成的建设将保留。')) return false
+    state.rebuild = { ...cloneRuntime(state.rebuildSlot), active: false }
+    saveNow()
+    toast('已读取方案，重建已暂停')
+    return true
+  },
+  setRebuildOption(key, value) {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 6 || !Object.hasOwn(state.rebuildOptions, key)) return false
+    if (key === 'treasures' && !E.perkLevel(state, 'rebuildArts')) return false
+    state.rebuildOptions[key] = value === true
+    saveNow()
+    return true
+  },
   setRebuild(value) {
-    if (value === true && !E.rebuildUnlocked(state)) return false
+    if (value === true && (!E.rebuildUnlocked(state) || !E.hasRebuildPlan(state.rebuild))) return false
     state.rebuild.active = value === true
     saveNow()
     return true
@@ -1080,7 +1126,7 @@ export const actions = {
     return true
   },
   setTab(tab) {
-    if (tab === 'memorial' && !(state.samsara.completions > 0)) return
+    if (tab === 'memorial' && !E.memorialUnlocked(state)) return
     if (tab === 'debug') {
       if (ui.debug) ui.debugPage = true
       return

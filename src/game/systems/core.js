@@ -4,7 +4,7 @@ import { JOBS } from '@/data/jobs'
 import { BUILDING_MAP } from '@/data/buildings'
 import { buildingMeta } from '@/data/productionStages'
 import { CRAFT_MAP } from '@/data/crafts'
-import { worldNeedsMet } from '@/data/samsara'
+import { daoTreeDepth, worldNeedsMet } from '@/data/samsara'
 import { FAITH_UPGRADE_MAP } from '@/data/faith'
 import { atLeast } from '../numbers'
 import { Dec, MONEY_INFINITY, ONE, ZERO, money, moneyAvailable, moneyMax } from '../decimal'
@@ -63,6 +63,33 @@ export function karmaMultipliers(amount) {
   }
 }
 
+/** 道树仅放大余额的加成。研究与因果田另计，燃缘最后独立乘算。 */
+export function permanentMultipliers(
+  state,
+  balance = state.karma,
+  burned = state.burnedKarma,
+  ratio = 0,
+  storageRatio = karmaShopBonuses(state).storageRatio
+) {
+  const base = karmaMultipliers(balance)
+  const depth = daoTreeDepth(state)
+  const scale = depth ? ONE.plus(money(depth).times('0.05')) : ONE
+  const amplify = mult => depth ? mult.minus(ONE).times(scale).plus(ONE) : mult
+  const amount = moneyMax(ZERO, burned ?? ZERO)
+  const burnMult = amount.isZero() ? ONE : ONE.plus(softCap(amount.times(CONFIG.BURN_PRODUCTION), CONFIG.BURN_PRODUCTION_CAP))
+  const burnStorageMult = amount.isZero() ? ONE : ONE.plus(softCap(amount.times(CONFIG.BURN_STORAGE), CONFIG.BURN_STORAGE_CAP))
+
+  return {
+    karmaMult: amplify(base.karmaMult).plus(ratio).times(burnMult),
+    karmaStorageMult: amplify(base.karmaStorageMult).times(ONE.plus(storageRatio)).times(burnStorageMult),
+    burnMult, burnStorageMult,
+  }
+}
+
+export function burnPreview(state, derived) {
+  return permanentMultipliers(state, ZERO, money(state.burnedKarma ?? ZERO).plus(state.karma), derived.karmaRatio)
+}
+
 export function createDerived() {
   return {
     max: {},
@@ -96,6 +123,9 @@ export function createDerived() {
     realmMult: 1,
     realmBaseProductionMult: 1,
     karmaMult: ONE,
+    karmaRatio: 0,
+    burnMult: ONE,
+    burnStorageMult: ONE,
     /** 仙缘对有限资源容量的独立倍率 */
     karmaStorageMult: ONE,
     /** 道果带来的全局产出倍率（飞升层）：随道果数量增长，无上界 */

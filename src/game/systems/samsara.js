@@ -1,21 +1,21 @@
 import { planWorlds, finishWorldPlan, worldSegment } from './worldRules'
 import { WORLD_FACILITY_MAP } from '@/data/worldFacilities'
 import { SAMSARA, DAO_PERK_MAP, WORLD_MAP, FINAL_PREPARATION_COST, loyaltyCost, daoLevel, daoReward, rememberDisciple } from '@/data/samsara'
-import { karmaShopBonuses, rebuildUnlocked } from './karmaShop'
+import { karmaShopBonuses, perkLevel, rebuildUnlocked } from './karmaShop'
 import { CULTIVATION_ITEMS, cultivationRequired, newDisciple, recountDisciples } from '@/data/disciples'
 import { JOBS } from '@/data/jobs'
 import { ZERO, money, moneyMax } from '../decimal'
 import { gameRandom } from '../context'
 import { setResourceValue, withResourceAction } from '../resourceObservation'
-import { addResource, canAfford, payCost, pushLog, checkNeeds, realmCost } from './core'
+import { addResource, canAfford, payCost, pushLog, checkNeeds, realmCost, isUpgradeUnlocked, researchCost } from './core'
 import { recompute } from './economy'
 import { resetForRebirth } from '../state'
-import { settleKarma } from './progression'
+import { settleKarma, research, refineTreasure } from './progression'
 import { buyBuilding } from './buildings'
-import { research } from './progression'
+import { FAITH_UPGRADE_MAP } from '@/data/faith'
 import { BUILDING_MAP } from '@/data/buildings'
 import { UPGRADE_MAP } from '@/data/upgrades'
-import { worldNeedsMet } from '@/data/samsara'
+import { daoTreeDepth, worldNeedsMet } from '@/data/samsara'
 
 export function daoPerkCost(state, id) {
   if (!Object.hasOwn(DAO_PERK_MAP, id)) return ZERO
@@ -26,6 +26,7 @@ export function buyDaoPerk(state, derived, id) {
   if (!Object.hasOwn(DAO_PERK_MAP, id)) return false
   const p = DAO_PERK_MAP[id]
   if (!p || !state.samsara.shopOpen || daoLevel(state, id) >= p.max) return false
+  if (p.previous && !daoLevel(state, p.previous)) return false
   const cost = daoPerkCost(state, id)
   if (!money(state.dao).gte(cost)) return false
   return withResourceAction(state, { type: 'buyDaoPerk', id }, () => {
@@ -301,19 +302,61 @@ export function resolveChallenge(state, derived, reset = false) {
   return { success: false, reset, karma, dao }
 }
 
-/** 有界重建：每次最多买一座并研究一个条目，不免费恢复、不重新分配岗位。 */
+/** 每步各建造、参悟、祭炼至多一次。实际扣款由各自的动作处理。 */
 export function advanceRebuild(state, derived) {
+  if (!state?.rebuild?.active || !rebuildUnlocked(state) || state?.challenge?.active) {
+    return false
+  }
+
   const plan = state.rebuild
-  if (!plan?.active || state.challenge.active || !rebuildUnlocked(state)) return false
+  const deep = daoTreeDepth(state) >= 6
+  const skip = (key) => deep && state.rebuildOptions?.[key] === false
   let changed = false
-  for (const [id, count] of Object.entries(plan.buildings)) {
-    if ((state.buildings[id]?.count || 0) >= count || !checkNeeds(state, BUILDING_MAP[id]?.needs)) continue
-    if (buyBuilding(state, derived, id, 1)) { changed = true; break }
+
+  if (!skip('buildings') && plan.buildings) {
+    for (const [id, target] of Object.entries(plan.buildings)) {
+      const have = state.buildings?.[id]?.count ?? 0
+      if (have >= target || !checkNeeds(state, BUILDING_MAP[id]?.needs)) continue
+      if (buyBuilding(state, derived, id, 1)) {
+        changed = true
+        break
+      }
+    }
   }
-  for (const id of plan.upgrades) {
-    if (state.upgrades[id] || !UPGRADE_MAP[id] || !checkNeeds(state, UPGRADE_MAP[id].needs)) continue
-    if (research(state, derived, id)) { changed = true; break }
+
+  if (!skip('upgrades') && Array.isArray(plan.upgrades)) {
+    for (const id of plan.upgrades) {
+      const up = UPGRADE_MAP[id]
+      if (state.upgrades[id] || !up || FAITH_UPGRADE_MAP[id] || !isUpgradeUnlocked(state, up) ||
+          !canAfford(state, researchCost(state, up))) continue
+      if (research(state, derived, id)) {
+        changed = true
+        break
+      }
+    }
   }
-  for (const id of Object.keys(plan.crafts)) state.autoCraft[id] = true
+
+  if (!skip('treasures') && plan.treasures && perkLevel(state, 'rebuildArts') > 0) {
+    for (const [id, target] of Object.entries(plan.treasures)) {
+      const have = state.treasureLevels?.[id] ?? 0
+      if (have >= target || !state.upgrades[id]) continue
+      if (refineTreasure(state, derived, id)) {
+        changed = true
+        break
+      }
+    }
+  }
+
+  if (!skip('crafts') && plan.crafts) {
+    for (const [id, enabled] of Object.entries(plan.crafts)) {
+      if (enabled !== true) continue
+      if (state.autoCraft?.[id] !== true) {
+        state.autoCraft ??= {}
+        state.autoCraft[id] = true
+        changed = true
+      }
+    }
+  }
+
   return changed
 }

@@ -10,6 +10,7 @@ import { initialModuleState, rehydrateModules, resetModules } from './moduleRegi
 import { ZERO, money, moneyIsPositive, moneyMax } from './decimal'
 import { D7_RULESET, createFaithProgression, normalizeFaithProgression } from '@/data/faith'
 import { KARMA_PERK_MAP, createKarmaProgression, normalizeKarmaProgression } from '@/data/karmaShop'
+import { hasRebuildPlan, perkLevel, rebuildUnlocked } from './systems/karmaShop'
 import { decodeMoneyFields } from './moneyFields'
 import { createAnalyticsState } from './analyticsState'
 import { WAREHOUSE_CAPACITY_VERSION } from '@/data/buildings'
@@ -53,7 +54,9 @@ export function createInitialState(now = Date.now()) {
     challenge: createChallenge(),
     invitationTimer: 0,
     invitations: 3,
-    rebuild: { buildings: {}, upgrades: [], crafts: {}, active: false },
+    rebuild: { buildings: {}, upgrades: [], crafts: {}, treasures: {}, active: false },
+    rebuildSlot: null,
+    rebuildOptions: { buildings: true, upgrades: true, crafts: true, treasures: true },
     // 弟子自动前来的计时（秒）
     arrivalTimer: 0,
     // 历法：已经过去的天数（小数，1 天 = CALENDAR.DAY_SECONDS 秒）
@@ -98,6 +101,7 @@ export function createInitialState(now = Date.now()) {
 
     realm: 0,
     karma: ZERO,
+    burnedKarma: ZERO,
     dao: ZERO,
     habitabilityPenalty: 0,
     starvationTimer: 0,
@@ -147,6 +151,7 @@ export function createInitialState(now = Date.now()) {
       autoTalentJobs: true,
       // 招募模式：'auto' 弟子自动前来（默认）／'manual' 主动招募（需《招贤纳士》解锁）
       recruitMode: 'auto',
+      omenBellEnabled: true,
       // 自动突破不得击穿「upkeep × N 秒」的灵气底线（保留旧设置标识）。
       trainingQiFloorSeconds: 30,
       // 宗门破境材料保留：开启时批量突破与自动突破不得动用宗门下一境破境材料（单人手动不受限）
@@ -235,7 +240,8 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     const exitName = { ascension: '普通飞升', reincarnation: '转世', death: '宗门身死', challengeReset: '挑战重置', challengeFailure: '集体渡劫失败' }[kind] || '重修'
     for (const member of state.disciples.members) rememberDisciple(state, member, member.collectiveAscended ? '飞升圆满' : '随世而去·' + exitName)
     const savedPlan = { buildings: Object.fromEntries(Object.entries(state.buildings).map(([id, entry]) => [id, entry.count])),
-      upgrades: Object.keys(state.upgrades).filter(id => state.upgrades[id]), crafts: { ...state.autoCraft }, active: false }
+      upgrades: Object.keys(state.upgrades).filter(id => state.upgrades[id]), crafts: { ...state.autoCraft },
+      treasures: perkLevel(state, 'rebuildArts') ? { ...state.treasureLevels } : {}, active: false }
     resetRuntimeCounters(state)
 
     // 道心与永久修持跨轮回保留；愿力、仪轨与一次性专属研究随本世清空。
@@ -251,7 +257,7 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     for (const [id, level] of Object.entries(state.karmaProgression.levels)) {
       const kit = KARMA_PERK_MAP[id]?.effect?.startKit
       if (!kit || level <= 0) continue
-      for (const res of ['qi', 'insight']) {
+      for (const res of Object.keys(kit)) {
         const amount = money(kit[res] ?? 0).times(level)
         if (!moneyIsPositive(amount)) continue
         const value = (state.resources[res] ?? ZERO).plus(amount)
@@ -265,7 +271,8 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     state.challenge = createChallenge()
     state.invitationTimer = 0
     state.invitations = 3
-    state.rebuild = Object.keys(savedPlan.buildings).length ? savedPlan : { ...(state.rebuild || fresh.rebuild), active: false }
+    if (hasRebuildPlan(savedPlan)) state.rebuild = savedPlan
+    state.rebuild.active = hasRebuildPlan(state.rebuild) && rebuildUnlocked(state) && perkLevel(state, 'rebuildAuto') > 0
     state.arrivalTimer = 0
     state.buildings = {}
     state.starterHutBuilt = false

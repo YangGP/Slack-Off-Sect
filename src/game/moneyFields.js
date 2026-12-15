@@ -13,6 +13,7 @@ import { cloneRuntime } from './clone'
  */
 export const MONEY_PATHS = [
   ['karma'],
+  ['burnedKarma'],
   ['dao'],
   ['resources', '*'],
   ['peak', '*'],

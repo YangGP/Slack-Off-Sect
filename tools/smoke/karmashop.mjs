@@ -3,7 +3,8 @@ import * as E from '../engine-fixture.mjs'
 import { CONFIG } from '../../src/data/config.js'
 import { REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
 import { KARMA_PERKS, KARMA_PERK_MAP } from '../../src/data/karmaShop.js'
-import { serialize, parseImport } from '../../src/game/save.js'
+import { serialize, parseImport, restoreSave } from '../../src/game/save.js'
+import { advanceRebuild } from '../../src/game/systems/samsara.js'
 import { newGame } from './fixtures.mjs'
 
 /** 分别验证余额加成、真实消费、结算和持久化。 */
@@ -135,6 +136,39 @@ export function karmaShop({ ok, section }) {
     ok('身死后修持等级保留且计入身死次数', dd.karmaProgression.levels.deathCharm === 2 && dd.stats.breakthroughDeaths === 1)
   }
 
+  section('燃缘、道树与跨世重建')
+  {
+    const { state: s, derived: d } = newGame()
+    s.karma = s.resources.karma = E.money('290.5')
+    s.stats.bestRealm = 5
+    ok('普通飞升前不能燃缘，法契不可跳过', !E.burnKarma(s) && !E.buyKarmaPerk(s, 'rebuildAuto'))
+    s.stats.ascensions = 1
+    ok('取得重建与开局修持', ['rebuildPact', 'rebuildAuto', 'rebuildArts', 'travelPack'].every(id => E.buyKarmaPerk(s, id)))
+    const after = E.burnPreview(s, d)
+    ok('全额燃缘一次，双写清零且不重复计投入', E.burnKarma(s) && !E.burnKarma(s) && s.karma.isZero() &&
+      s.resources.karma.isZero() && s.burnedKarma.eq('110.5') && s.karmaProgression.totalSpent.eq(180))
+    E.recompute(s, d)
+    ok('燃缘预览与结算一致', d.karmaMult.eq('1.221') && d.karmaMult.eq(after.karmaMult) &&
+      d.karmaStorageMult.eq('1.01105') && d.karmaStorageMult.eq(after.karmaStorageMult))
+    s.samsara.shopOpen = true
+    s.dao = s.resources.dao = E.money(10)
+    ok('道树不能跳级', !E.buyDaoPerk(s, d, 'daoTree2') && E.buyDaoPerk(s, d, 'daoTree1') && s.dao.eq(7))
+    s.upgrades.spiritBanner = true
+    s.treasureLevels.spiritBanner = 2
+    resetForReincarnation(s, 100)
+    const saved = serialize(s)
+    const restored = parseImport(JSON.stringify(saved))
+    ok('燃缘按金额持久化，结构冲突恢复时保留', saved.burnedKarma === '110.5' &&
+      restoreSave({ ...saved, rebuild: [] }).burnedKarma.eq('110.5'))
+    E.recompute(restored, d)
+    ok('道树只放大余额，行囊不重复发放', d.karmaMult.eq(E.money('2.05').times('1.221')) &&
+      restored.resources.wood.eq(60) && restored.resources.stone.eq(40))
+    ok('重建自启只继承祭炼目标', restored.rebuild.active && restored.rebuild.treasures.spiritBanner === 2 && !restored.treasureLevels.spiritBanner)
+    restored.upgrades.spiritBanner = true
+    Object.assign(restored.resources, E.refineCost(restored, 'spiritBanner'))
+    ok('重建按真实费用只祭炼一级', advanceRebuild(restored, d) && restored.treasureLevels.spiritBanner === 1 && restored.resources.insight.isZero())
+  }
+
   section('存档兼容与损坏保护')
   {
     const { state: s } = newGame()
@@ -150,7 +184,11 @@ export function karmaShop({ ok, section }) {
     // 旧档（v3 无 karmaProgression 字段）：等级全 0、新乘区生效
     const legacy = { ...payload }
     delete legacy.karmaProgression
+    delete legacy.burnedKarma
+    delete legacy.rebuildOptions
+    delete legacy.rebuildSlot
     const old = parseImport(JSON.stringify(legacy))
+    ok('旧档燃缘为零，重建保存槽为空', old.burnedKarma.isZero() && old.rebuildSlot === null && old.rebuildOptions.treasures)
     ok('旧档缺失切片补默认等级 0', old.karmaProgression.levels.foundationEcho === 0 &&
       KARMA_PERKS.every(meta => (old.karmaProgression.levels[meta.id] | 0) === 0))
     const oldD = E.createDerived()
