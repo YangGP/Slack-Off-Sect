@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { auditResource } from './audit-lib.mjs'
+import { observeParticleOutput } from './lib/particle-output.mjs'
 import { BUILDING_MAP } from '../src/data/buildings.js'
 import { JOB_MAP } from '../src/data/jobs.js'
 import { RESOURCE_MAP } from '../src/data/resources.js'
@@ -75,6 +76,21 @@ assert.equal(spacedPacing.decisionCount, 36)
 assert.equal(spacedPacing.activeSeconds, 301)
 assert.deepEqual(stageProjects(8), ['splitArray', 'polarizeArray', 'annihilationFurnace'].map(id => ({ id, count: 2 })))
 assert.deepEqual(stageProjects(8, false), [])
+// 同步消耗不留库存，断供、满仓截断和纯消耗都不能冒充投产。
+{
+  const outputs = [], forwarded = []
+  const observer = observeParticleOutput({ mutation: event => forwarded.push(event.id) }, id => outputs.push(id))
+  const settle = (id, modelGross, modelExpense, netClipped = '0') =>
+    observer.mutation({ id, before: '0', after: '0', detail: { modelGross, modelExpense, netClipped } })
+  settle('yangParticle', '0', '0')
+  settle('yinParticle', '1', '0', '1')
+  settle('qiParticle', '0', '1')
+  assert.deepEqual(outputs, [])
+  settle('yangParticle', '0.11424', '0.11424')
+  settle('yinParticle', '0.11424', '0.11424')
+  assert.deepEqual(outputs, ['yangParticle', 'yinParticle'])
+  assert.equal(forwarded.length, 5)
+}
 const tinyPacing = { hours: 10 / 3600, wallSeconds: 60 }
 const pacingRecorded = measurePacing(tinyPacing)
 const pacingUnrecorded = measurePacing({ ...tinyPacing, traceLimit: 0 })

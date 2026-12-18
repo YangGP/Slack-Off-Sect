@@ -64,6 +64,7 @@ export const smokeChecks = [
   extensions.discipleCultivationRegression,
   extensions.discipleBudgetRegression,
   extensions.discipleFocusRegression,
+  extensions.discipleReviewRegression,
   diplomacy.diplomacyTrade,
   diplomacy.diplomacyRelationsRegression,
   power.particleChain,

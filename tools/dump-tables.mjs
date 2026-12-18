@@ -19,6 +19,8 @@ import { PRODUCTION_STAGES } from '../src/data/productionStages.js'
 import { WORLD_FACILITIES, WORLD_FACILITY_MAP } from '../src/data/worldFacilities.js'
 import { WORLD_MAP, DAO_PERKS, DAO_PERK_MAP } from '../src/data/samsara.js'
 import { KARMA_PERKS, KARMA_PERK_MAP } from '../src/data/karmaShop.js'
+import { DISCIPLE_GROWTH, CULTIVATION_ITEMS, DISCIPLE_AIDS, SPIRITUAL_ROOTS } from '../src/data/disciples.js'
+import { CONTRIBUTION_W, CONTRIBUTION_S, HERITAGE_TIERS, BOOK_NAMES, BOOK_PRICES, BOOK_MAX_LEVEL, BOOK_FLOOR_TIERS, BOOK_LEVEL_PRICE, MARROW_PATH, MARROW_STEP_COST } from '../src/data/discipleProgression.js'
 
 const res = (id) => RESOURCES.find((r) => r.id === id)?.name || id
 
@@ -298,6 +300,49 @@ emit('| 设施 | id | 世界 | 建设材料 | 作用与代价 | 前置研究 |')
 emit('| --- | --- | --- | --- | --- | --- |')
 for (const f of WORLD_FACILITIES) emit(`| ${f.name} | \`${f.id}\` | ${WORLD_MAP[f.world].name} | ${cost(f.cost)} | ${f.desc} | ${uname(f.research)}，本界采集点≥1 |`)
 emit('\n分流取0／25%／50%预算，同界合计最多50%；实际流量由当段可支付产出及真实目标确定，不从库存抽取。新设施默认关闭，本世重置。\n')
+emit('\n## 弟子成长与传承\n')
+emit('成长公式、边界与旧档迁移见 [DISCIPLE-PROGRESSION](DISCIPLE-PROGRESSION.md)，跨系统规则见 [DESIGN §8.5](DESIGN.md#85-弟子成长传承道果与仙途商店)。下列全部为首轮试调值，未经整局校准。\n')
+emit('### 境界权重、贡献与基础时长\n')
+emit('| 目标境界 | 名称 | 本段贡献 W | 凡体累计 S | 自然修炼基础时长（小时） |')
+emit('| ---: | --- | ---: | ---: | ---: |')
+emit(`| 0 | ${REALMS[0].name} | 0 | ${CONTRIBUTION_S[0]} | ${DISCIPLE_GROWTH.hours[0].toFixed(2)} |`)
+for (let r = 1; r <= 10; r++) emit(`| ${r} | ${REALMS[r].name} | ${CONTRIBUTION_W[r]} | ${CONTRIBUTION_S[r]} | ${DISCIPLE_GROWTH.hours[r]?.toFixed(2) ?? '—'} |`)
+emit('\n基础成功率按对应宗门基础上限入口的 50% 取，宗门每高一境 +10 个百分点，再叠加个人天赋、灵根、护道、有效传承与连续失败 +2 个百分点/次；《明心破障》按失败率相对减少 3%×等级，普通上限 99%；《百折不挠》N=10−等级（最低 7）时，失败达到 N−1 次后下一次必成。\n')
+emit('### 本世传承档位（按目标境界分别累计，取最高已达档，不叠加）\n')
+emit('| 档位 | 本宗真实成功人数 | 自然修炼加成 | 对应目标境界突破加成（百分点） | 典籍同级下限 |')
+emit('| ---: | ---: | ---: | ---: | --- |')
+for (const [i, t] of HERITAGE_TIERS.entries()) emit(`| ${i} | ${t.count} | +${Math.round(t.speed * 100)}% | +${Math.round(t.breakthrough * 100)} | ${i >= 1 && i <= BOOK_MAX_LEVEL ? '典籍' + i + '级' : '—'} |`)
+emit('\n### 十篇永久典籍\n')
+emit(`| 目标境界 | 典籍 | 首价（道果） | 一级（${BOOK_LEVEL_PRICE[0]}×） | 二级（${BOOK_LEVEL_PRICE[1]}×） | 三级（${BOOK_LEVEL_PRICE[2]}×） | 三级全买 | 三级相当于本世人数档 |`)
+emit('| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+let bookTotal = 0
+for (let r = 1; r <= 10; r++) {
+  const prices = BOOK_LEVEL_PRICE.map(m => BOOK_PRICES[r] * m)
+  const sum = prices.reduce((a, b) => a + b, 0); bookTotal += sum
+  emit(`| ${r} · ${REALMS[r].name} | ${BOOK_NAMES[r]} | ${BOOK_PRICES[r]} | ${prices[0]} | ${prices[1]} | ${prices[2]} | ${sum} | ${HERITAGE_TIERS[BOOK_FLOOR_TIERS[3]].count} 人档 |`)
+}
+emit(`| 合计 | 十篇 | ${BOOK_PRICES.slice(1).reduce((a, b) => a + b, 0)} | — | — | — | ${bookTotal} | — |`)
+emit('\n须道果区已开启且该境历史上至少一次真实个人突破才可买该篇；购买即时生效并跨世保留，不伪造已成功人数、首人或解锁历史。\n')
+emit('### 洗髓路径与费用（清灵髓，受洗髓易筋每级 −5% 折扣，小数照付）\n')
+emit('需本世已建成洗髓小界。每步必成，不跳档、不降级；只改当前灵根，不改入宗快照与既往贡献。\n')
+emit('| 当前灵根 | id | 修炼系数 | 突破加成（百分点） | 基础出现权重 | 下一步 | 下一步费用（清灵髓） |')
+emit('| --- | --- | ---: | ---: | ---: | --- | ---: |')
+for (const root of [...SPIRITUAL_ROOTS].sort((a, b) => MARROW_PATH.indexOf(a.id) - MARROW_PATH.indexOf(b.id))) {
+  const next = MARROW_PATH[MARROW_PATH.indexOf(root.id) + 1]
+  const nextRoot = SPIRITUAL_ROOTS.find(r => r.id === next)
+  emit(`| ${root.name} | \`${root.id}\` | ${root.rate} | ${root.breakthrough >= 0 ? '+' : ''}${root.breakthrough} | ${root.weight}%（归一化前） | ${nextRoot ? nextRoot.name : '已达天灵根'} | ${next ? MARROW_STEP_COST[root.id] : '—'} |`)
+}
+emit('\n### 修炼物品与个人护道\n')
+emit('| 物品 | id | 每份基础药效（修为） | 训练前置 |')
+emit('| --- | --- | ---: | --- |')
+for (const item of CULTIVATION_ITEMS) emit(`| ${res(item.id)} | \`${item.id}\` | ${item.cultivation} | ${item.requiresTraining === false ? '不需要' : '需《丹道育养》'} |`)
+emit('\n药效统一乘 `1+0.10×丹华入脉等级`（5级 ×1.5）；《药力留存》使末份溢出留 10%×等级；每人本境一笔，突破成功只转入下一境一次。\n')
+emit('| 突破目标境界 | 个人护道材料 | 加成（百分点） |')
+emit('| --- | --- | ---: |')
+for (let r = 1; r < DISCIPLE_AIDS.length; r++) {
+  const aid = DISCIPLE_AIDS[r]
+  emit(`| ${REALMS[r].name} | ${cost(aid.cost)} | +${Math.round(aid.bonus * 100)} |`)
+}
 emit('\n## 仙途商店\n')
 emit('报价=首价×增长率^当前等级，小数完整支付。道果区需永久开店资格。旧版正在重建的存档会自动取得《重建法契》。\n')
 emit('| 商品 | id | 货币 | 首价 | 增长 | 上限 | 效果 | 额外永久条件 |')

@@ -51,8 +51,12 @@ export function pacingSettlementAndBudget({ ok, section }) {
   s.karma = s.resources.karma = E.money('1.25')
   s.dao = E.money('2.5')
   E.recompute(s, d)
-  s.disciples.members[0].lifetimeCultivation = 360000
-  s.disciples.members[0].loyalty = 0.8
+  const contributor = s.disciples.members[0]
+  contributor.realm = 2
+  contributor.entryRealm = 0
+  contributor.peakProgress = 1
+  contributor.loyalty = 0.8
+  E.recompute(s, d)
   const reward = daoReward(s)
   const settled = ascendPacingState(s, d)
   ok('真实贡献奖励超过1时仍验证通过，包含既有小数余额', reward.gt(1) && settled.verified &&

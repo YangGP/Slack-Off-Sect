@@ -4,7 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { state, derived, view, actions, highlightCost, clearHighlight } from '@/game/store'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX, realmProductionBase } from '@/data/realms'
 import { DAO_HEART_DIVISOR } from '@/data/faith'
-import { breakthroughPreview, canAfford, realmProductionMultiplier, permanentMultipliers, baseKarmaForPopulation, canAttest } from '@/game/engine'
+import { breakthroughPreview, canAfford, realmProductionMultiplier, permanentMultipliers, baseKarmaForPopulation, canAttest, bookPurchaseInfo } from '@/game/engine'
 import { fmt, fmtAmount, fmtCost, fmtInt, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyToNumber } from '@/game/decimal'
 import { enough as enoughOf } from '@/game/pricing'
@@ -14,7 +14,7 @@ import { CONFIG } from '@/data/config'
 import HoverTip from './HoverTip.vue'
 import CostRows from './CostRows.vue'
 import ChallengePanel from './ChallengePanel.vue'
-import { daoReward, daoContributions } from '@/data/samsara'
+import { daoReward, daoContributions, discipleSpeed } from '@/data/samsara'
 
 const next = computed(() => REALMS[state.realm + 1] || null)
 const aids = reactive({})
@@ -61,6 +61,35 @@ const contributionPage = ref(0)
 const contributions = computed(() => daoContributions(state))
 const contributionPages = computed(() => Math.max(1, Math.ceil(contributions.value.length / 30)))
 const contributionRows = computed(() => contributions.value.slice(Math.min(contributionPage.value, contributionPages.value - 1) * 30, (Math.min(contributionPage.value, contributionPages.value - 1) + 1) * 30))
+/** 飞升结算预览：与 daoReward/daoContributions 共用同一份纯计算，不改变状态。 */
+const daoPreview = computed(() => {
+  const rows = contributions.value
+  const totalBase = rows.reduce((n, row) => n + row.base, 0)
+  const totalEffective = rows.reduce((n, row) => n + row.effective, 0)
+  const totalWeighted = rows.reduce((n, row) => n.plus(row.weighted), ZERO)
+  const cultivationReward = daoGain.value.minus(1)
+  const shareOf = weighted => totalWeighted.gt(0) ? weighted.div(totalWeighted).toNumber() : 0
+  const realmMap = new Map()
+  for (const row of rows) {
+    const entry = realmMap.get(row.realm) || { realm: row.realm, name: REALMS[row.realm]?.name || `第${row.realm}境`, count: 0, base: 0, effective: 0, weighted: ZERO }
+    entry.count += 1
+    entry.base += row.base
+    entry.effective += row.effective
+    entry.weighted = entry.weighted.plus(row.weighted)
+    realmMap.set(row.realm, entry)
+  }
+  const realms = [...realmMap.values()].sort((a, b) => b.realm - a.realm).map(entry => ({
+    ...entry,
+    baseShare: totalBase > 0 ? entry.base / totalBase : 0,
+    weightedShare: shareOf(entry.weighted),
+    bonus: totalWeighted.gt(0) ? cultivationReward.times(entry.weighted).div(totalWeighted) : ZERO,
+  }))
+  const top = [...rows].sort((a, b) => b.weighted.comparedTo(a.weighted) || a.id - b.id).slice(0, 8)
+  return { rows, realms, top, totalBase, totalEffective, totalWeighted, cultivationReward }
+})
+const daoBooks = computed(() => Array.from({ length: 10 }, (_, i) => bookPurchaseInfo(state, i + 1)))
+const bookUnlockedCount = computed(() => daoBooks.value.filter(book => state.samsara.heritage?.first?.[book.realm]).length)
+const bookOwnedCount = computed(() => daoBooks.value.filter(book => book.owned).length)
 const canAscend = computed(() => view.canAscend.value)
 const reincarnateGain = computed(() => view.reincarnateGain.value)
 const reincarnateGainText = computed(() => fmtAmount(reincarnateGain.value))
@@ -79,7 +108,7 @@ const ascendRealmOk = computed(() => state.realm >= ASCEND_REALM_INDEX)
 
 function ascend() {
   const ok = window.confirm(
-    `${SECT_STORY.ascension}\n\n飞升归来会重置资源、弟子、建筑、修真、技艺·法宝与境界，并获得 ${gainText.value} 点仙缘与 ${fmtAmount(daoGain.value)} 颗道果（都是永久的）。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。首颗道果解锁自动炼制、配方优先与材料保留。确定吗？`,
+    `${SECT_STORY.ascension}\n\n飞升归来会重置资源、弟子、建筑、修真、技艺·法宝与境界，并获得 ${gainText.value} 点仙缘与 ${fmtAmount(daoGain.value)} 颗道果（基础 1 颗 + 培养 ${fmtAmount(daoPreview.value.cultivationReward)} 颗，都是永久的）。道果按当前在宗弟子的本世境界进度贡献 × 同心度结算，离册者不参与。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。首颗道果解锁自动炼制、配方优先与材料保留。确定吗？`,
   )
   if (ok) actions.ascend()
 }
@@ -90,7 +119,7 @@ function ascend() {
  */
 function reincarnate() {
   const ok = window.confirm(
-    `转世会重置资源、弟子、建筑、修真、技艺·法宝与境界（与飞升相同），并获得 ${reincarnateGainText.value} 点仙缘。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。\n继续修到渡劫期可选择飞升，按弟子入宗后修为与同心度结算道果；仙缘仍按届时在宗人数及加成结算。确定转世吗？`,
+    `转世会重置资源、弟子、建筑、修真、技艺·法宝与境界（与飞升相同），并获得 ${reincarnateGainText.value} 点仙缘。本世香火 ${fmt(state.resources.faith || ZERO)}、愿力 ${fmt(state.resources.vow || ZERO)} 与本世仪轨会清空；道心与永久修持保留，不会自动证心。\n继续修到渡劫期可选择飞升：道果 = 基础 1 颗 + 0.20 × √（在宗弟子本世境界进度贡献 × 同心度之和），个人只分培养部分；仙缘仍按届时在宗人数及加成结算。确定转世吗？`,
   )
   if (ok) actions.reincarnate()
 }
@@ -277,7 +306,7 @@ function reincarnate() {
     <div class="box-head">
       <HoverTip label="转世与飞升"><template #tip>
           <p>{{ SECT_STORY.ascension }}</p>
-          <p>两者清空范围相同，都结算仙缘；飞升按弟子入宗后修为与同心度结算道果。转世并非飞升门槛。</p>
+          <p>两者清空范围相同，都结算仙缘；飞升另结道果：基础 1 颗 + 0.20 × √(Σ 个人有效贡献)。个人基础贡献 = S[实际境界] − S[入宗境界] + 下一境权重 × 本境历史最高进度，重修不重复计算；有效贡献 = 基础贡献 × 当前同心度。仅计当前在宗弟子。转世并非飞升门槛。</p>
           <p>重置：资源、弟子、建筑、修真、技艺·法宝（含祭炼等级）、制作进度、境界。保留：成就、仙缘、燃缘、道果、道心与永久修持、累计统计与宗门纪事。</p>
         </template></HoverTip>
     </div>
@@ -291,7 +320,7 @@ function reincarnate() {
             <td class="num">{{ state.stats.ascensions }} 次</td>
             <td class="dim nowrap">永久加成</td>
             <td class="num">
-              仙缘 ×{{ derived.karmaMult.toFixed(2) }} <span class="dim">·</span> 培养 ×{{ fmt(Math.pow(1.25, state.samsara.levels.cultivation || 0)) }}
+              仙缘 ×{{ derived.karmaMult.toFixed(2) }} <span class="dim">·</span> 培养 ×{{ fmt(discipleSpeed(state)) }}
               <span class="dim">·</span> 仓储 +{{ fmtPercent(karmaStorageBonus) }}
             </td>
           </tr>
@@ -359,10 +388,47 @@ function reincarnate() {
     </div>
   </div>
   <div v-if="ascendRealmOk" class="box">
-    <div class="box-head"><HoverTip label="本次弟子贡献" description="只结算当前在宗成员：入宗后终身修为 × 同心度；离册者仅留名录。基础1颗另计，下列为贡献奖励的比例分摊。" /></div>
+    <div class="box-head"><HoverTip label="本次飞升结算预览" description="只结算当前在宗成员：个人有效贡献 = 本世境界进度贡献 × 当前同心度；离册者仅留名录，出征和驻守中的在册成员照计。基础 1 颗另计，个人分摊只分培养部分。" /></div>
     <div class="box-body">
-      <div class="contribution-list"><div v-for="m in contributionRows" :key="m.id" class="small contribution-row"><span>{{ m.name }}</span><span class="dim">{{ fmt(m.lifetime) }} × {{ fmtPercent(m.loyalty) }}</span><span class="num">{{ fmtAmount(m.share) }} 道果</span></div></div>
-      <div v-if="contributionPages > 1" class="btn-row"><button class="btn" :disabled="contributionPage <= 0" @click="contributionPage--">上一页</button><span>{{ Math.min(contributionPage, contributionPages - 1) + 1 }}/{{ contributionPages }}</span><button class="btn" :disabled="contributionPage >= contributionPages - 1" @click="contributionPage++">下一页</button></div>
+      <div class="tip-row">
+        <span class="k">仙缘</span>
+        <span class="v good">{{ gainText }} 点</span>
+      </div>
+      <div class="tip-row">
+        <span class="k">道果</span>
+        <span class="v good">{{ fmtAmount(daoGain) }} 颗（基础 {{ fmtAmount(1) }} + 培养 {{ fmtAmount(daoPreview.cultivationReward) }}）</span>
+      </div>
+      <div class="tip-row">
+        <span class="k">贡献</span>
+        <span class="v">加权前 {{ fmtAmount(daoPreview.totalBase) }} → 同心加权后 {{ fmtAmount(daoPreview.totalWeighted) }}</span>
+      </div>
+      <p class="small dim">培养道果 = 0.20 × √同心加权总量；个人分摊 = 培养道果 × 个人有效贡献 ÷ 加权总量（下列份额仅分培养部分）。飞升全额领取；普通转世不产生道果；挑战失败按合计道果（含基础 1 颗）的 25% 结算；主动重置为 0。已消费道果不影响本预览。</p>
+      <div v-for="row in daoPreview.realms" :key="row.realm" class="small contribution-realm">
+        <b>{{ row.name }}</b>（{{ row.count }} 人）：加权前 {{ fmtAmount(row.base) }}（{{ fmtPercent(row.baseShare) }}）→ 同心加权后 {{ fmtAmount(row.effective) }}（{{ fmtPercent(row.weightedShare) }}）· 培养道果 {{ fmtAmount(row.bonus) }}
+      </div>
+      <p v-if="daoPreview.rows.length === 0" class="small dim">当前没有弟子，只能得到基础道果。</p>
+      <template v-if="daoPreview.top.length">
+        <div class="box-sub">贡献靠前成员</div>
+        <div class="contribution-list">
+          <div v-for="row in daoPreview.top" :key="row.id" class="small contribution-row">
+            <span>#{{ row.id }} {{ row.name }}</span>
+            <span class="dim">基础 {{ fmtAmount(row.base) }} × 同心 {{ fmtPercent(row.loyalty) }} = {{ fmtAmount(row.effective) }}</span>
+            <span class="num">培养 {{ fmtAmount(row.share) }}</span>
+          </div>
+        </div>
+      </template>
+      <p class="small">典籍资格：已满足 {{ bookUnlockedCount }} 篇（该境已有真实突破记录）；当前道果足够购买 {{ bookOwnedCount }} 篇。</p>
+      <details class="small">
+        <summary>全部在宗弟子贡献明细（{{ contributions.length }} 人）</summary>
+        <div class="contribution-list">
+          <div v-for="m in contributionRows" :key="m.id" class="small contribution-row">
+            <span>#{{ m.id }} {{ m.name }}</span>
+            <span class="dim">{{ REALMS[m.realm]?.name }} · 基础 {{ fmtAmount(m.base) }} × 同心 {{ fmtPercent(m.loyalty) }} = {{ fmtAmount(m.effective) }}</span>
+            <span class="num">培养 {{ fmtAmount(m.share) }}</span>
+          </div>
+        </div>
+        <div v-if="contributionPages > 1" class="btn-row"><button class="btn" :disabled="contributionPage <= 0" @click="contributionPage--">上一页</button><span>{{ Math.min(contributionPage, contributionPages - 1) + 1 }}/{{ contributionPages }}</span><button class="btn" :disabled="contributionPage >= contributionPages - 1" @click="contributionPage++">下一页</button></div>
+      </details>
     </div>
   </div>
   <ChallengePanel />
@@ -372,7 +438,8 @@ function reincarnate() {
 .realm-cost .cost-line > span { white-space: nowrap; }
 .realm-cost .cost-line > span + span::before { content: none; }
 .contribution-list { margin: 8px 0 12px; }
-.contribution-row { display: grid; grid-template-columns: 5em minmax(0, 1fr) auto; gap: 6px 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+.contribution-row { display: grid; grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto; gap: 6px 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+.contribution-realm { padding: 4px 0; border-bottom: 1px dashed var(--line-soft); }
 .contribution-row > :last-child { text-align: right; }
 @container content (max-width: 620px) {
   .realm-summary tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 0 12px; }

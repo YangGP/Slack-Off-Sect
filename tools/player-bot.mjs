@@ -225,8 +225,16 @@ export function createBot(state, derived, policy = {}) {
   }
   // 只比较境界可行性；未学会但本境能学的工艺仍交给前置规划。
   // 金丹通过星崖观补灵晶；元婴起可换少量秘银，转向本地凝晶。
+  // 互市真实产出不只在 gains：每宗首次还有 sample，部分宗另有随机 extra。
+  // 旧逻辑只看 gains，会把银溪谷的秘银样品和星崖观的灵晶样品当成不可进口，
+  // 元婴期便永远凑不齐分灵阵所需凝晶。这里只识别走 tradePreview/tradeWithSect 的合法来源；
+  // 未领取的样品按一次性来源计，extra 仍由贸易随机决定，不预支未来收入。
+  const exchange = id => DIPLOMACY_SECTS.find(sect => {
+    if (state.realm < (sect.realm || DIPLOMACY.MIN_REALM)) return false
+    if (sect.gains?.[id] || sect.extra?.resource === id) return true
+    return !!sect.sample?.[id] && !state.diplomacy?.samplesClaimed?.[sect.id]
+  })
   const importRoute = resource => {
-    const exchange = id => DIPLOMACY_SECTS.find(sect => sect.gains[id] && state.realm >= (sect.realm || DIPLOMACY.MIN_REALM))
     const canMake = (recipe, path) => (recipe.needs?.realm || 0) <= state.realm &&
       Object.keys(recipe.cost).every(id => canSource(id, path))
     const canSource = (id, path) => {
@@ -629,6 +637,15 @@ export function createBot(state, derived, policy = {}) {
       for (const id of derived.unlockedBuildings) {
         if (!wantsComfortBuilding(E.buildingMeta(state, id))) continue
         for (const [res, amount] of Object.entries(E.buildingCost(state, id, 1))) demand[res] = moneyMax(demand[res] ?? ZERO, amount)
+      }
+      // 阶段建筑（如元婴期的分灵阵）可能不是舒适建筑，但仍需要大量加工材料。
+      // 不把它们的造价纳入近期需求，加工目标会停在默认低值，材料永远备不齐。
+      for (const project of policy.projects?.(state, derived) || []) {
+        const remaining = (project.count || 1) - E.countOf(state, project.id)
+        if (remaining <= 0) continue
+        for (const [res, amount] of Object.entries(E.buildingCost(state, project.id, remaining))) {
+          demand[res] = moneyMax(demand[res] ?? ZERO, amount)
+        }
       }
       craftDemand = demand
       if (rushDemand) craftDemand = rushDemand

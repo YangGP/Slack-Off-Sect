@@ -1,10 +1,12 @@
 import { REALMS, BREAKTHROUGH, realmProductionBase } from './realms'
 import { JOBS } from './jobs'
 import { CALENDAR, DAYS_PER_YEAR } from './calendar'
-import { birthTalents, talentRandom, normalizeTalents, talentBonus } from './talents'
+import { birthTalents, talentRandom, normalizeTalents, talentBonus, TALENT_TIERS } from './talents'
 import { CONFIG } from './config'
 import { ZERO, money, moneyNonNegative } from '../game/decimal.js'
-import { SAMSARA } from './samsara.js'
+import { SAMSARA, LEGACY_GROWTH_HOURS, contributionBase, effectiveContribution, clampUnit } from './discipleProgression.js'
+
+export { contributionBase, effectiveContribution }
 
 export const DISCIPLE_GROWTH = {
   rate: 1,
@@ -139,13 +141,31 @@ export function rootBreakthroughBonus(member) {
   return SPIRITUAL_ROOT_MAP[member?.spiritualRoot]?.breakthrough ?? 0
 }
 
-export function rollSpiritualRoot(random) {
-  let roll = random() * SPIRITUAL_ROOTS.reduce((sum, root) => sum + root.weight, 0)
-  for (const root of SPIRITUAL_ROOTS) {
+export function rollSpiritualRoot(random, weights = null) {
+  const list = SPIRITUAL_ROOTS.map(root => ({ id: root.id, weight: weights?.[root.id] ?? root.weight }))
+  let roll = random() * list.reduce((sum, root) => sum + Math.max(0, root.weight), 0)
+  for (const root of list) {
     if (roll < root.weight) return root.id
     roll -= root.weight
   }
   return SPIRITUAL_ROOTS.at(-1).id
+}
+
+/** 灵根蕴秀：天/异/双灵根权重乘 (1+0.1L) 后归一（只换权重，不多消耗随机数）。 */
+export function recruitRootWeights(daoLevelValue = 0) {
+  const mult = 1 + 0.1 * Math.max(0, daoLevelValue)
+  return Object.fromEntries(SPIRITUAL_ROOTS.map(root =>
+    [root.id, root.weight * (['heaven', 'variant', 'dual'].includes(root.id) ? mult : 1)]))
+}
+
+/** 慧眼识才：地/天品级权重乘 (1+0.1L)；礼聘档位可在其 tierWeights 上叠加，数量权重不变。 */
+export function recruitTalentWeights(tier = null, daoLevelValue = 0) {
+  const base = tier?.tierWeights
+    ? { ...tier.tierWeights }
+    : Object.fromEntries(TALENT_TIERS.map(item => [item.id, item.weight]))
+  const mult = 1 + 0.1 * Math.max(0, daoLevelValue)
+  for (const id of ['di', 'tian']) if (base[id] != null) base[id] *= mult
+  return base
 }
 
 /** 独立存档随机序列，收徒不改变事件及突破的随机序列。 */
@@ -165,7 +185,16 @@ export function cultivationRate(member) {
     * (1 + talentBonus(member, 'cultivation'))
 }
 
-export function sortDisciples(members, order) {
+/** A.1 本境历史最高进度：自然修炼、服丹、转入药力都经此写入；失败不回退。 */
+export function updatePeakProgress(member) {
+  const required = cultivationRequired(member.realm)
+  const ratio = required > 0 ? clampUnit((member.cultivation || 0) / required) : 0
+  member.peakProgress = Math.max(clampUnit(member.peakProgress), ratio)
+  return member.peakProgress
+}
+
+/** 排序可传入实时速率函数（含宗门沃土与本世传承），不传时沿用基础速率。 */
+export function sortDisciples(members, order, rateOf = cultivationRate) {
   return [...members].sort((a, b) => {
     // 重点名单置顶：先按重点分组，组内沿用现有排序，最后按记录顺序保证可复现。
     const focusFirst = (b.focus === true ? 1 : 0) - (a.focus === true ? 1 : 0)
@@ -174,7 +203,7 @@ export function sortDisciples(members, order) {
       const progress = member => cultivationRequired(member.realm) > 0 ? member.cultivation / cultivationRequired(member.realm) : 1
       return progress(b) - progress(a) || a.id - b.id
     }
-    if (order === 'rate') return cultivationRate(b) - cultivationRate(a) || a.id - b.id
+    if (order === 'rate') return rateOf(b) - rateOf(a) || a.id - b.id
     return a.id - b.id
   })
 }
@@ -194,16 +223,18 @@ export function discipleFactor(member, sectRealm) {
   return REALMS[Math.min(member.realm, sectRealm)]?.mult ?? 1
 }
 
-export function newDisciple(data, spiritualRoot = null, { legacy = false, realm = 0, quality = null, includeHunting = true } = {}) {
+export function newDisciple(data, spiritualRoot = null, { legacy = false, realm = 0, quality = null, includeHunting = true, rootWeights = null } = {}) {
   const id = data.nextId++
   const surnames = ['林', '陈', '沈', '陆', '叶', '苏', '顾', '白', '许', '孟', '谢', '江']
   const names = ['清禾', '云舟', '知秋', '明尘', '望舒', '青岚', '怀瑾', '听雨', '景行', '若水', '星河', '长宁', '松雪']
+  const entryRealm = clampRealm(realm | 0)
+  const root = SPIRITUAL_ROOT_MAP[spiritualRoot] ? spiritualRoot : rollSpiritualRoot(() => rootRandom(data), legacy ? null : rootWeights)
   return { id, name: surnames[(id * 7) % surnames.length] + names[(id * 11) % names.length],
-    realm: clampRealm(realm | 0), cultivation: 0, roleId: null, cooldown: 0,
+    realm: entryRealm, entryRealm, cultivation: 0, roleId: null, cooldown: 0,
     residenceSeconds: 0, totalQiConsumed: ZERO, aidBonus: 0, focus: false,
     lifetimeCultivation: 0, loyalty: legacy ? 1 : realm > 0 ? Math.max(0.15, 0.6 - realm * 0.04) : 0.7,
     injury: 0, finalReady: false, collectiveAscended: false,
-    spiritualRoot: spiritualRoot || rollSpiritualRoot(() => rootRandom(data)),
+    spiritualRoot: root, entryRoot: root, peakProgress: 0, failCount: 0, pendingPill: 0,
     talents: legacy ? [] : birthTalents(() => talentRandom(data), quality, { includeHunting }) }
 }
 
@@ -240,6 +271,8 @@ export function syncDisciples(data, { defaultRoot = null, legacy = false } = {})
 
 export function normalizeDisciples(data, { preferMembers = false } = {}) {
   const legacyGrowth = data.cultivationVersion !== 1
+  // 一次性估算标记：读原始输入，避免 fresh 默认值盖住旧档。
+  const migrationNeeded = data.growthMigration !== 1
   const seen = new Set()
   data.members = (Array.isArray(data.members) ? data.members : []).filter(member =>
     member && Number.isSafeInteger(member.id) && member.id > 0 && !seen.has(member.id) && seen.add(member.id))
@@ -249,17 +282,39 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
       const current = Number.isFinite(member.cultivation) ? Math.max(0, member.cultivation) : 0
       const cultivation = Math.min(cultivationRequired(realm), legacyGrowth && oldNeed > 0 ? current / oldNeed * cultivationRequired(realm) : current)
       const legacyLifetime = DISCIPLE_GROWTH.hours.slice(0, realm).reduce((a, b) => a + b * 3600, 0) + cultivation
+      const rawLifetime = Number.isFinite(member.lifetimeCultivation) ? Math.max(0, member.lifetimeCultivation) : 0
+      // A.1 旧档一次性估算入宗境界：先完成比例迁移，再用累计修为作预算向低境倒推。
+      let entryRealm = realm
+      if (Number.isInteger(member.entryRealm) && member.entryRealm >= 0 && member.entryRealm <= realm) {
+        entryRealm = member.entryRealm
+      } else if (migrationNeeded) {
+        const budgetBase = legacyGrowth ? rawLifetime - current : rawLifetime - cultivation
+        let budget = Math.max(0, budgetBase)
+        const needs = legacyGrowth ? LEGACY_GROWTH_HOURS.map(h => h * 3600) : DISCIPLE_GROWTH.hours.map(h => h * 3600)
+        for (let i = realm - 1; i >= 0; i--) {
+          if (needs[i] > 0 && budget >= needs[i]) { entryRealm = i; budget -= needs[i] } else break
+        }
+      }
+      const spiritualRoot = Object.hasOwn(SPIRITUAL_ROOT_MAP, member.spiritualRoot) ? member.spiritualRoot : 'triple'
+      const entryRoot = Object.hasOwn(SPIRITUAL_ROOT_MAP, member.entryRoot) ? member.entryRoot : spiritualRoot
+      const required = cultivationRequired(realm)
+      const currentRatio = required > 0 ? clampUnit(cultivation / required) : 0
+      const savedPeak = Number.isFinite(member.peakProgress) ? clampUnit(member.peakProgress) : currentRatio
+      const peakProgress = Math.max(savedPeak, currentRatio)
+      const failCount = Number.isSafeInteger(member.failCount) ? Math.max(0, Math.min(1000000, member.failCount)) : 0
+      const pendingPill = realm < 9 && Number.isFinite(member.pendingPill) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, member.pendingPill)) : 0
       return { id: member.id, name: typeof member.name === 'string' && member.name.trim() ? member.name.slice(0, 40) : `弟子${member.id}`,
-        realm, roleId: JOBS.some(job => job.id === member.roleId) ? member.roleId : null,
+        realm, entryRealm, roleId: JOBS.some(job => job.id === member.roleId) ? member.roleId : null,
         cultivation,
         cooldown: Number.isFinite(member.cooldown) ? Math.max(0, Math.min(DISCIPLE_GROWTH.cooldown, member.cooldown)) : 0,
         residenceSeconds: Number.isFinite(member.residenceSeconds) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, member.residenceSeconds)) : 0,
         // 个人口粮累计是金额：损坏值回退 0，按 Decimal 归一化，不再截断到 MAX_SAFE_INTEGER。
         totalQiConsumed: moneyNonNegative(member.totalQiConsumed, ZERO),
-        spiritualRoot: Object.hasOwn(SPIRITUAL_ROOT_MAP, member.spiritualRoot) ? member.spiritualRoot : 'triple',
+        spiritualRoot, entryRoot,
         aidBonus: Number.isFinite(member.aidBonus) ? Math.max(0, Math.min(0.2, member.aidBonus)) : 0,
         focus: member.focus === true,
-        lifetimeCultivation: legacyGrowth ? legacyLifetime : Number.isFinite(member.lifetimeCultivation) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, member.lifetimeCultivation)) : 0,
+        lifetimeCultivation: legacyGrowth ? legacyLifetime : Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, rawLifetime)),
+        peakProgress, failCount, pendingPill,
         loyalty: Number.isFinite(member.loyalty) ? Math.max(0, Math.min(1, member.loyalty)) : 1,
         injury: Number.isFinite(member.injury) ? Math.max(0, Math.min(86400, member.injury)) : 0,
         finalReady: realm === 10 && member.finalReady === true,
@@ -275,6 +330,12 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
     ? data.recruitSeed : (data.rootSeed ^ 0x1b873593) >>> 0
   data.talentVersion = 2
   data.cultivationVersion = 1
+  const rawCounts = Array.isArray(data.heritage?.counts) ? data.heritage.counts : []
+  data.heritage = { counts: Array.from({ length: REALMS.length }, (_, i) => i === 0 ? 0 : Math.max(0, Math.min(1000000, Math.floor(Number(rawCounts[i]) || 0)))) }
+  data.growthMigration = 1
+  // 自动培养的秒相位随存档保留；损坏值回到当秒起点，不影响其它旧档字段。
+  const rawAutoClock = Number(data.autoClock)
+  data.autoClock = Number.isFinite(rawAutoClock) ? ((rawAutoClock % 1) + 1) % 1 : 0
   if (preferMembers) recountDisciples(data)
   else syncDisciples(data, { defaultRoot: 'triple', legacy: true })
   data.peak = Math.max(Number.isSafeInteger(data.peak) ? Math.min(100000, Math.max(0, data.peak)) : 0, data.members.length)
@@ -282,12 +343,16 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
 
 export function cultivateDisciple(member, seconds, speed = 1, loyaltySpeed = 1) {
   member.residenceSeconds = Math.min(Number.MAX_SAFE_INTEGER, (member.residenceSeconds || 0) + seconds)
-  member.cooldown = Math.max(0, member.cooldown - seconds)
+  // 与自动培养整秒边界一致，避免 10 × 0.1 秒后仍有极小的调息余量。
+  member.cooldown = member.cooldown > seconds + 1e-9 ? member.cooldown - seconds : 0
   member.injury = Math.max(0, (member.injury || 0) - seconds)
   member.loyalty = Math.min(1, (member.loyalty ?? 1) + seconds * loyaltySpeed / (SAMSARA.loyaltyDays * 86400 * (1 + member.realm * 0.2)))
   const before = member.cultivation || 0
-  member.cultivation = Math.min(cultivationRequired(member.realm), before + seconds * cultivationRate(member) * speed)
+  const required = cultivationRequired(member.realm)
+  const next = before + seconds * cultivationRate(member) * speed
+  member.cultivation = required - next <= Number.EPSILON * required * 16 ? required : next
   member.lifetimeCultivation = Math.min(Number.MAX_SAFE_INTEGER, (member.lifetimeCultivation || 0) + Math.max(0, member.cultivation - before))
+  updatePeakProgress(member)
 }
 
 /** 个体记录是运行时权威状态；总人数和岗位数量仅作兼容视图。 */

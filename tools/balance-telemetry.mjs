@@ -31,9 +31,15 @@ Resume the same compiled bundle without rebuilding or changing sources.`)
     if (resumeArgs.length !== 1) {
       throw Error('Resume accepts only one checkpoint')
     }
-    resume = loadMeasurementCheckpoint(resumeArgs[0].slice(9))
+    const allowDrift = process.env.PACING_RESUME_SOURCE_DRIFT === '1'
+    resume = loadMeasurementCheckpoint(resumeArgs[0].slice(9), undefined,
+      { allowSourceDrift: allowDrift, allowCompleted: allowDrift && process.env.PACING_RESUME_EXTEND === '1' })
     if (!resume.options.record) throw Error('Checkpoint does not contain a resource ledger')
+    const previousCheckpoint = resume
     resume = configurePacingResume(resume, args.filter(arg => arg !== resumeArgs[0]))
+    if (previousCheckpoint.simulator.terminal && resume.options.hours <= previousCheckpoint.options.hours) {
+      throw Error('已完成测量仅在延长观察期限时可继续')
+    }
     options = resume.options
   } else {
     const positional = [], forwarded = [], seen = new Set()
@@ -69,25 +75,37 @@ Resume the same compiled bundle without rebuilding or changing sources.`)
     const parent = parseCheckpoint(JSON.stringify(envelope.payload))
     if (!parent?.simulator?.state) throw Error('Derive parent has no simulator state')
     const ps = parent.simulator
+    const shift = value => value == null ? value : value - ps.elapsed
     const sim = { ...ps, terminal: false, wallSpent: 0, wallBudgetChanges: [],
-      elapsed: 0, lifeStart: 0, nextCheckpoint: 21600, checkpointRealm: ps.state.realm,
-      lastAttempt: -1, previousObservation: null, previousTraceKey: null, nextDecisionAt: 0,
+      // 分支的时钟从 0 重新计量，但保留该世已经度过的时长，供 10%／50% 延迟与整世时长使用。
+      elapsed: 0, lifeStart: (ps.lifeStart ?? 0) - ps.elapsed, nextCheckpoint: 21600, checkpointRealm: ps.state.realm,
+      // 待处理的批内动作与游标原样保留；策略计时一并平移，不能把派生当成一次免费的新决策。
+      lastAttempt: ps.lastAttempt == null || ps.lastAttempt < 0 ? -1 : ps.lastAttempt - ps.elapsed,
+      previousObservation: null, previousTraceKey: null, nextDecisionAt: shift(ps.nextDecisionAt ?? ps.elapsed),
+      execution: ps.execution ? JSON.parse(JSON.stringify(ps.execution)) : null,
       firstReach: {}, firstReadiness: {}, attempts: [], ascensions: [], reincarnations: [], deaths: [],
-      checkpoints: [], trace: [], exposure: {}, firstFacilities: {}, firstOutput: {},
+      checkpoints: [], trace: [], exposure: {}, firstFacilities: {},
+      // 同世已投产的证据随分支保留，时间平移到窗口起点以前。
+      firstOutput: Object.fromEntries(Object.entries(ps.firstOutput || {})
+        .filter(([key]) => key.startsWith(ps.life + ':')).map(([key, seconds]) => [key, seconds - ps.elapsed])),
       faithActions: [], lastResourceReady: {}, continuousReady: {},
       decisionSummary: { reserveCounts: {}, researchSpending: {}, buildingSpending: {}, breakthroughSpending: {}, buildingsBought: {}, particleInvestments: [], immortalInvestments: [] },
       firstAcquired: { upgrades: {}, buildings: {} }, storageMilestones: {},
-      adviceActions: [], shopActions: [], adviceSignature: null, adviceRecipeKey: null,
+      adviceActions: [], shopActions: [],
+      automationEvidence: {}, automationActions: [], eventSnapshots: [], lastLogSeq: ps.state.logSeq || 0,
+      ascendReadyAt: shift(ps.ascendReadyAt), ascendReadinessSnapshot: ps.ascendReadinessSnapshot ?? 0,
       firstDaoHeart: null, spentFaith: money(0), spentVow: money(0), spentDaoHeart: money(0) }
     resume = { simulator: sim, options, budgetChange: null }
     derivedMeta = { parentRunId: parent.runId, parentCheckpoint: parentPath, parentSha256: parentSha,
       parentElapsed: ps.elapsed, parentLife: ps.life, parentKarma: ps.state.karma, parentDao: ps.state.dao,
       parentAscensions: ps.state.stats?.ascensions || 0 }
+    sim.derivedMeta = derivedMeta
   }
   const result = measurePacing(options, entry => {
     const { snapshot, ...progress } = entry
     console.error(JSON.stringify({ progress }))
-  }, { resume, derived: derivedMeta })
+  }, { resume, derived: derivedMeta,
+    runInfo: { command: process.argv.slice(), provenance: derivedMeta ? { mode: 'derive', parent: derivedMeta } : { mode: 'original' } } })
   const dir = result.recording.dir
   const resultPath = join(dir, 'result.json')
   writeFileSync(resultPath, JSON.stringify(result, null, 2))

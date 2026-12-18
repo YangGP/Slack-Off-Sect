@@ -2,20 +2,22 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { state, derived, actions } from '@/game/store'
 import { JOBS } from '@/data/jobs'
-import { idleDisciples, nextArrivalIn, isManualRecruit, discipleBreakthroughPreview, discipleBatchBreakthroughPreview, discipleDismissalPreview, discipleAidPreview, recruitPreview, canAfford } from '@/game/engine'
+import { idleDisciples, nextArrivalIn, isManualRecruit, discipleBreakthroughPreview, discipleBatchBreakthroughPreview, discipleDismissalPreview, discipleAidPreview, recruitPreview, canAfford, discipleCultivationRate, autoBreakthroughTarget, autoSpendFloors, daoLevel, bookPurchaseInfo } from '@/game/engine'
 import { REALMS } from '@/data/realms'
 import { invitationCapacity } from '@/data/samsara'
-import { cultivationRequired, cultivationRate, discipleFactor, discipleAnnualBaseUpkeep, discipleDismissalCost, discipleResidenceYears, SPIRITUAL_ROOTS, SPIRITUAL_ROOT_MAP, sortDisciples, RECRUIT_TIERS } from '@/data/disciples'
+import { cultivationRequired, cultivationRate, discipleFactor, discipleAnnualBaseUpkeep, discipleDismissalCost, discipleResidenceYears, SPIRITUAL_ROOTS, SPIRITUAL_ROOT_MAP, sortDisciples, RECRUIT_TIERS, CULTIVATION_ITEMS, DISCIPLE_AIDS } from '@/data/disciples'
+import { HERITAGE_TIERS, MARROW_PATH, effectiveHeritage } from '@/data/discipleProgression'
 import { TALENT_MAP, talentBonus, talentMatches, talentDescription } from '@/data/talents'
 import { costLabel } from '@/game/pricing'
 import { RESOURCE_MAP } from '@/data/resources'
-import { fmt, fmtCost, fmtRate, fmtTime } from '@/game/format'
+import { fmt, fmtAmount, fmtCost, fmtRate, fmtTime } from '@/game/format'
 import { ZERO, money, moneyFinite } from '@/game/decimal'
 import HoverTip from './HoverTip.vue'
 import StableSelect from './StableSelect.vue'
-import { discipleSpeed, loyaltyEfficiency } from '@/data/samsara'
+import { loyaltyEfficiency } from '@/data/samsara'
 import DiscipleDetail from './DiscipleDetail.vue'
 import DiscipleCultivation from './DiscipleCultivation.vue'
+import DiscipleMarrow from './DiscipleMarrow.vue'
 
 const idle = computed(() => idleDisciples(state))
 const waitNext = computed(() => nextArrivalIn(state, derived))
@@ -90,7 +92,7 @@ const filtered = computed(() => sortDisciples(state.disciples.members.filter(mem
   (trainFilter.value === 'all' || (member.aidBonus || 0) > 0) &&
   (jobFilter.value === 'all' || (jobFilter.value === 'idle' ? !member.roleId && !member.onMission : member.roleId === jobFilter.value)) &&
   (focusFilter.value === 'all' || member.focus === true) &&
-  talentMatches(member, talentFilter.value)), sortOrder.value))
+  talentMatches(member, talentFilter.value)), sortOrder.value, member => discipleCultivationRate(state, member)))
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / 30)))
 const visible = computed(() => filtered.value.slice(Math.min(page.value, pages.value - 1) * 30, (Math.min(page.value, pages.value - 1) + 1) * 30))
 const selectedIds = computed(() => filtered.value.filter(member => selectedSet.value.has(member.id)).map(member => member.id))
@@ -127,6 +129,85 @@ const floorOptions = [
 const capOptions = [{ value: 'sect', label: '不高于宗门' },
   ...REALMS.slice(1).map((realm, index) => ({ value: index + 1, label: `止步${realm.name}` }))]
 const scopeOptions = [{ value: 'focus', label: '仅重点名单' }, { value: 'all', label: '全部弟子' }]
+const POLICY_NAMES = { natural: '自然修行', universal: '普遍培养', focus: '重点培养', laggard: '后进扶持', ascension: '全员飞升' }
+const POLICY_NOTES = [
+  ['natural', '仅被动成长，不自动支付。'], ['universal', '按目标境界自动突破，其余已授权操作按通常顺序执行。'],
+  ['focus', '重点弟子优先获得预算，仍受适用范围约束。'], ['laggard', '低境界优先，同境修炼比例低者优先。'],
+  ['ascension', '渡劫为推荐目标，优先补齐落后者；仍需手动开始挑战、终极准备与渡劫。'],
+]
+const policyOptions = Object.entries(POLICY_NAMES).map(([value, label]) => ({ value, label }))
+const focusPolicyOptions = [{ value: 'inherit', label: '继承全宗默认' }, ...policyOptions]
+const pillItemOptions = computed(() => [
+  { value: 'auto', label: daoLevel(state, 'gradualPills') > 0 ? '自动选丹（循序渐进）' : '自动选丹（未参悟循序渐进）' },
+  ...CULTIVATION_ITEMS.map(item => ({ value: item.id, label: RESOURCE_MAP[item.id].name })),
+])
+const washTargetOptions = MARROW_PATH.map(id => ({ value: id, label: SPIRITUAL_ROOT_MAP[id]?.name || id }))
+const washLocked = computed(() => !(state.worlds?.marrow?.level > 0))
+const breakthroughLocked = computed(() => !derived.autoDiscipleBreakthroughUnlocked)
+const pillLockReason = computed(() => {
+  if (!derived.discipleTrainingUnlocked) return '需先参悟《丹道育养》'
+  if (daoLevel(state, 'pillHall') <= 0) return '需先参悟《丹堂授药》'
+  if ((state.settings.autoDisciplePillItem || 'auto') === 'auto' && daoLevel(state, 'gradualPills') <= 0) return '当前为自动选丹，需先参悟《循序渐进》；也可改选固定品种'
+  return ''
+})
+const autoPillEnabled = computed(() => derived.discipleTrainingUnlocked && daoLevel(state, 'pillHall') > 0)
+const reserveIds = computed(() => [...new Set([
+  ...CULTIVATION_ITEMS.map(item => item.id), 'clearMarrow',
+  ...REALMS.flatMap(realm => Object.keys(realm.cost || {})),
+  ...DISCIPLE_AIDS.flatMap(aid => Object.keys(aid?.cost || {})),
+])].filter(id => id !== 'qi' && RESOURCE_MAP[id]))
+function reserveText(id) {
+  const value = state.settings.discipleReserves?.[id]
+  return value === undefined || value === null ? '' : String(value)
+}
+function setReserve(id, value) {
+  // 只改当前材料保留；未展示的合法资源键也必须原样保留。
+  const next = { ...(state.settings.discipleReserves || {}) }
+  const raw = String(value ?? '').trim()
+  if (raw === '') delete next[id]
+  else next[id] = raw
+  actions.setSetting('discipleReserves', next)
+}
+const autoFloorList = computed(() => Object.entries(autoSpendFloors(state, derived) || {})
+  .filter(([, value]) => String(value) !== '0')
+  .map(([id, value]) => ({ id, label: RESOURCE_MAP[id]?.name || id, value })))
+const realmDistribution = computed(() => REALMS.map((realm, index) => ({
+  index, name: realm.name, count: state.disciples.members.filter(member => member.realm === index).length,
+})))
+const policyStoppedCount = computed(() => state.disciples.members.filter(member =>
+  member.realm < REALMS.length - 1 && member.realm < state.realm && !(member.cooldown > 0) &&
+  member.cultivation >= cultivationRequired(member.realm) && autoBreakthroughTarget(state, member) <= member.realm).length)
+const heritageRows = computed(() => REALMS.slice(1).map((realm, index) => {
+  const target = index + 1
+  const heritage = effectiveHeritage(state, target)
+  const history = state.samsara?.heritage || {}
+  return {
+    ...heritage, realmName: realm.name,
+    first: history.first?.[target] || null,
+    maxSingleLife: history.maxSingleLife?.[target] || 0,
+    book: bookPurchaseInfo(state, target),
+    nextCount: heritage.nextTier === null ? null : HERITAGE_TIERS[heritage.nextTier].count,
+    nextNeed: heritage.nextTier === null ? 0 : Math.max(0, HERITAGE_TIERS[heritage.nextTier].count - heritage.actualCount),
+  }
+}))
+const nearestHeritage = computed(() => heritageRows.value
+  .filter(row => row.nextTier !== null && row.nextNeed > 0)
+  .sort((a, b) => a.nextNeed - b.nextNeed || a.target - b.target)[0] || null)
+const bookPurchasableCount = computed(() => heritageRows.value.filter(row => row.book.owned).length)
+function bookBlockReason(row) {
+  if (row.book.maxed) return '已满级'
+  if (!state.samsara?.shopOpen) return '道果区尚未开启'
+  if (!row.first) return '本境尚无真实突破记录'
+  if (!row.book.owned) return '道果不足'
+  return ''
+}
+function filterRealm(index) {
+  activeTab.value = 'roster'; statusFilter.value = 'all'
+  realmFilter.value = String(index)
+}
+function filterStatus(value) {
+  activeTab.value = 'roster'; statusFilter.value = value
+}
 const sortOptions = [{ value: 'arrival', label: '入门先后' }, { value: 'progress', label: '进度优先' }, { value: 'rate', label: '速度优先' }]
 const roleOptions = computed(previous => {
   const options = [{ value: 'idle', label: '闲散' }, ...JOBS.filter(job => derived.unlockedJobs.includes(job.id)).map(job => ({ value: job.id, label: job.name }))]
@@ -151,7 +232,7 @@ const managementRows = computed(() => visible.value.map(member => {
       return meta ? { ...meta, level: entry.level, description: talentDescription(meta, entry.level) } : null
     }).filter(Boolean),
     aid: discipleAidPreview(state, member),
-    rate: cultivationRate(member) * discipleSpeed(state), root: SPIRITUAL_ROOT_MAP[member.spiritualRoot],
+    rate: discipleCultivationRate(state, member), root: SPIRITUAL_ROOT_MAP[member.spiritualRoot],
     // 口粮与逐出费用都是金额：先在 Decimal 域分摊，界面只负责格式化。
     upkeep: derived.discipleWeight > 0
       ? money(derived.upkeep).times(discipleFactor(member, state.realm)).div(derived.discipleWeight)
@@ -239,11 +320,22 @@ async function dismiss(ids) {
       <div v-if="activeTab === 'training'" class="training-settings">
         <section class="training-overview" aria-label="全宗培养进度">
           <div class="training-counts">
+            <span>弟子 <b>{{ state.disciples.total }}</b></span>
             <span>修炼中 <b>{{ trainingCounts.training }}</b></span>
-            <span>待突破 <b>{{ readyIds.length }}</b></span>
+            <button type="button" class="chip-button" @click="filterStatus('ready')">待突破 <b>{{ statusCounts.ready }}</b></button>
+            <button type="button" class="chip-button" @click="filterStatus('affordable')">可突破 <b>{{ statusCounts.affordable }}</b></button>
+            <button type="button" class="chip-button" @click="filterStatus('lacking')">突破缺料 <b>{{ statusCounts.lacking }}</b></button>
             <span v-if="trainingCounts.cooling">调息中 <b>{{ trainingCounts.cooling }}</b></span>
             <span v-if="trainingCounts.capped">受宗门境界限制 <b>{{ trainingCounts.capped }}</b></span>
+            <span v-if="policyStoppedCount">方针目标止步 <b>{{ policyStoppedCount }}</b></span>
           </div>
+          <div class="realm-distribution" role="group" aria-label="境界分布（点击查看名册）">
+            <span class="small dim">境界分布</span>
+            <button v-for="row in realmDistribution" :key="row.index" type="button" class="chip-button" :disabled="!row.count" :aria-label="`${row.name}${row.count}人，筛选名册`" @click="filterRealm(row.index)">{{ row.name }} <b>{{ row.count }}</b></button>
+          </div>
+          <p v-if="nearestHeritage" class="small">下一传承档：{{ REALMS[nearestHeritage.target].name }} · 再真实突破 <b>{{ nearestHeritage.nextNeed }}</b> 人升至 {{ nearestHeritage.nextCount }} 人档（本世 {{ nearestHeritage.actualCount }} 人 / {{ HERITAGE_TIERS[nearestHeritage.actualTier].count }} 人档，典籍保底 {{ HERITAGE_TIERS[nearestHeritage.bookTier].count }} 人档，实际按 {{ HERITAGE_TIERS[nearestHeritage.tier].count }} 人档生效）。</p>
+          <p v-else class="small dim">各境传承均已达最高档。</p>
+          <p v-if="derived.autoDiscipleBreakthroughUnlocked" class="small dim">{{ state.settings.autoBreakthrough ? '自动突破已开启' : '自动突破未开启' }} · 受方针目标止步的弟子仍可手动突破。</p>
           <p v-if="batchPreview.entries.length" class="small">本批可尝试 {{ batchPreview.entries.length }} 人，消耗 {{ costText(batchPreview.cost) }}。</p>
           <p v-else-if="!readyIds.length" class="small dim">当前没有修满且可进入下一境的弟子。</p>
           <p v-if="batchPreview.blockedBy.length" class="small dim">
@@ -264,16 +356,55 @@ async function dismiss(ids) {
           <p class="small dim">总览突破、服丹、名册批量突破及自动突破共用预留。个人详情可手动突破。</p>
         </div>
         <p v-else class="small dim">参悟《丹道育养》后开放丹药培养、个人护道和材料保留。</p>
-        <template v-if="derived.autoDiscipleBreakthroughUnlocked">
+        <section class="training-overview policy-settings" aria-label="培养方针与自动培养">
+          <strong class="small">培养方针与自动培养</strong>
           <div class="training-budget">
-            <label class="sw"><input type="checkbox" :checked="state.settings.autoBreakthrough" @change="actions.setSetting('autoBreakthrough', $event.target.checked)" />自动突破</label>
-            <label class="training-field">人选<StableSelect label="自动突破适用人选" :model-value="state.settings.autoBreakthroughScope" :options="scopeOptions" @update:model-value="actions.setSetting('autoBreakthroughScope', $event)" /></label>
-            <label class="training-field">止步<StableSelect label="自动突破目标上限" :model-value="state.settings.autoBreakthroughCap" :options="capOptions" @update:model-value="actions.setSetting('autoBreakthroughCap', $event)" /></label>
-            <label class="training-field">灵气底线<StableSelect label="自动突破灵气底线" :model-value="state.settings.trainingQiFloorSeconds" :options="floorOptions" @update:model-value="actions.setSetting('trainingQiFloorSeconds', $event)" /></label>
+            <label class="training-field">全宗默认<StableSelect label="全宗默认培养方针" :model-value="state.settings.disciplePolicy" :options="policyOptions" @update:model-value="actions.setSetting('disciplePolicy', $event)" /></label>
+            <label class="training-field">重点覆盖<StableSelect label="重点弟子培养方针" :model-value="state.settings.disciplePolicyFocus" :options="focusPolicyOptions" @update:model-value="actions.setSetting('disciplePolicyFocus', $event)" /></label>
           </div>
-          <p class="small dim">{{ state.settings.autoBreakthrough ? '已开启' : '未开启' }} · 重点优先；修满且调息结束后尝试，缺料、达到上限或触及材料保留时等待，在线与有效离线均执行。</p>
-        </template>
-        <p v-else class="small dim">参悟《因材施教》后可设置自动突破。</p>
+          <ul class="small dim policy-notes"><li v-for="[id, text] in POLICY_NOTES" :key="id"><b>{{ POLICY_NAMES[id] }}</b>：{{ text }}</li></ul>
+          <p class="small dim">全宗默认适用于所有人；重点名单可选覆盖或继承。配置方针不会打开任何自动开关；默认的重点培养沿用旧自动突破与重点顺序，自然修行仅被动成长、不自动支付，其余方针只在已授权的自动操作中生效。</p>
+          <div class="training-budget">
+            <label class="sw"><input type="checkbox" :checked="state.settings.autoBreakthrough" :disabled="breakthroughLocked && !state.settings.autoBreakthrough" @change="actions.setSetting('autoBreakthrough', $event.target.checked)" />自动突破</label>
+            <span v-if="breakthroughLocked" class="small dim">需参悟《因材施教》</span>
+            <label class="sw"><input type="checkbox" :checked="state.settings.autoDiscipleGuard" :disabled="breakthroughLocked && !state.settings.autoDiscipleGuard" @change="actions.setSetting('autoDiscipleGuard', $event.target.checked)" />自动护道</label>
+            <label class="training-field">人选<StableSelect label="自动培养适用人选" :model-value="state.settings.autoBreakthroughScope" :options="scopeOptions" @update:model-value="actions.setSetting('autoBreakthroughScope', $event)" /></label>
+            <label class="training-field">止步<StableSelect label="自动突破目标上限" :model-value="state.settings.autoBreakthroughCap" :options="capOptions" @update:model-value="actions.setSetting('autoBreakthroughCap', $event)" /></label>
+            <label class="training-field">灵气底线<StableSelect label="自动培养灵气底线" :model-value="state.settings.trainingQiFloorSeconds" :options="floorOptions" @update:model-value="actions.setSetting('trainingQiFloorSeconds', $event)" /></label>
+          </div>
+          <p class="small dim">自动护道需《因材施教》：只有自动突破已开启且本次可执行时才与突破合并核价；付不起护道则按原可突破条件裸试，保底与已有护道不重复购买。</p>
+          <div class="training-budget">
+            <label class="sw"><input type="checkbox" :checked="state.settings.autoDisciplePill" :disabled="(!autoPillEnabled || !!pillLockReason) && !state.settings.autoDisciplePill" @change="actions.setSetting('autoDisciplePill', $event.target.checked)" />自动服丹</label>
+            <span v-if="pillLockReason" class="small dim">{{ pillLockReason }}</span>
+            <label class="training-field">丹药<StableSelect label="自动服丹品种" :model-value="state.settings.autoDisciplePillItem" :options="pillItemOptions" @update:model-value="actions.setSetting('autoDisciplePillItem', $event)" /></label>
+            <label class="sw"><input type="checkbox" :checked="state.settings.autoDiscipleWash" :disabled="washLocked && !state.settings.autoDiscipleWash" @change="actions.setSetting('autoDiscipleWash', $event.target.checked)" />自动洗髓</label>
+            <span v-if="washLocked" class="small dim">需本世建成洗髓小界（世界·洗髓）</span>
+            <label class="training-field">洗髓目标<StableSelect label="自动洗髓目标灵根" :model-value="state.settings.autoDiscipleWashTarget" :options="washTargetOptions" @update:model-value="actions.setSetting('autoDiscipleWashTarget', $event)" /></label>
+          </div>
+          <p class="small dim">自动培养按洗髓 → 补修服丹 → 尝试突破的顺序处理；先筛有效人选、作用范围和目标，再按方针排序。任何方针都不绕过单项开关；到目标境界即停止自动补修与突破，手动入口保留。</p>
+          <details class="training-budget reserve-settings">
+            <summary>自动培养预留量（{{ autoFloorList.length ? autoFloorList.map(entry => `${entry.label} ${fmtAmount(entry.value)}`).join('、') : '当前无底线' }}）</summary>
+            <p class="small dim">同一资源取所有适用底线的最大值：宗门下一境材料保留、灵气口粮底线、各项材料保留与终极准备预留。按实际消耗逐项检查，扣后可以等于底线；手动单人操作沿用原规则。</p>
+            <div class="reserve-grid">
+              <label v-for="id in reserveIds" :key="id" class="reserve-field"><span>{{ RESOURCE_MAP[id].name }}</span><input type="number" min="0" step="any" :value="reserveText(id)" :aria-label="`${RESOURCE_MAP[id].name}自动培养保留量`" @change="setReserve(id, $event.target.value)" /></label>
+            </div>
+            <label class="training-field">终极准备预留（人）<input type="number" min="0" max="100000" step="1" :value="state.settings.finalPreparationReserveCount" aria-label="终极准备预留人数" @change="actions.setSetting('finalPreparationReserveCount', $event.target.value)" /></label>
+            <p class="small dim">终极准备预留 = 清灵髓30、灵宝2、九转丹5 × 人数，再与上述宗门与材料底线逐资源取高。</p>
+          </details>
+        </section>
+        <details class="training-overview heritage-overview" open aria-label="宗门传承">
+          <summary class="small"><strong>宗门传承</strong> <span class="dim">历史最高培养境界 {{ REALMS[state.samsara?.heritage?.highestRealm || 0]?.name }} · 本世与永久历史分列</span></summary>
+          <p class="small dim">本世真实成功人数按目标境界分档并随重开清空；永久历史与典籍跨世保留。旧档不能证明的首人、单世人数从 0 开始，不伪造过往事件。名录权限未开时不开放完整离册名录。</p>
+          <div class="heritage-list">
+            <div v-for="row in heritageRows" :key="row.target" class="heritage-row small">
+              <span class="heritage-realm"><b>{{ row.realmName }}</b></span>
+              <span>本世 <b>{{ row.actualCount }}</b> 人 → {{ HERITAGE_TIERS[row.actualTier].count }} 人档 · 典籍 {{ row.book.level }} 级（永久下限 {{ HERITAGE_TIERS[row.bookTier].count }} 人档）· 实际 {{ HERITAGE_TIERS[row.tier].count }} 人档：修炼速度 +{{ Math.round(row.speed * 100) }}% / 突破率 +{{ Math.round(row.breakthrough * 100) }} 个百分点</span>
+              <span class="dim">下一档：{{ row.nextCount === null ? '已满' : `再 ${row.nextNeed} 人 → ${row.nextCount} 人档` }} · 首人 {{ row.first ? `${row.first.name}（第${row.first.life}世 · 成员 #${row.first.memberId}）` : '尚无真实突破' }} · 单世最高 {{ row.maxSingleLife }} 人</span>
+              <span class="dim">典籍下一级：{{ row.book.maxed ? '已满级' : `${fmtAmount(row.book.cost)} 道果` }}<template v-if="row.book.owned"> · <button type="button" class="btn" @click="actions.buyHeritageBook(row.target)">购买典籍 Lv.{{ row.book.level + 1 }}</button></template><template v-else> · {{ bookBlockReason(row) }}</template></span>
+            </div>
+          </div>
+          <p class="small dim">当前可购 {{ bookPurchasableCount }} 篇。道果区开启且历史上该境至少一次真实突破后方可购买；实时生效，不增加人数、不写入首人。</p>
+        </details>
       </div>
       <div v-show="activeTab === 'roster'" ref="managementPanel" class="management-surface" role="region" aria-label="弟子管理" tabindex="-1">
       <div class="management-toolbar">
@@ -327,6 +458,7 @@ async function dismiss(ids) {
             <button class="btn" @click="assignSelected">改派所选弟子</button>
           </div>
           <DiscipleCultivation :ids="selectedIds" batch />
+          <details class="batch-more"><summary>批量洗髓</summary><DiscipleMarrow :ids="selectedIds" batch /></details>
           <details class="batch-more">
             <summary>其他批量操作</summary>
             <button v-if="state.realm >= 10" class="btn" @click="actions.samsara('finalPreparation', selectedIds)">所选终极准备 · 每人清灵髓30、灵宝2、九转丹5</button>
@@ -411,6 +543,21 @@ summary { cursor: pointer; padding: 6px 0; font-size: 13px; }
 .training-budget { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
 .training-budget p { width: 100%; margin: 0; }
 .training-field { font-size: 13px; }
+.chip-button { padding: 1px 8px; border: 1px solid var(--line-soft); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.chip-button:disabled { opacity: .45; cursor: default; }
+.chip-button b { color: var(--accent); }
+.realm-distribution { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.policy-notes { display: grid; gap: 2px; margin: 0; padding-left: 18px; }
+.reserve-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; width: 100%; }
+.reserve-field { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
+.reserve-field input, .training-field input[type='number'] { width: 100%; min-width: 0; max-width: 140px; box-sizing: border-box; }
+.heritage-list { display: grid; gap: 6px; min-width: 0; }
+.heritage-row { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.heritage-realm { flex: 0 0 4em; }
+.heritage-overview > summary { padding: 0; }
+.heritage-overview > summary .dim { margin-left: 8px; }
+.policy-settings details summary { font-size: 13px; }
+.policy-settings > p { margin: 0; }
 .member-dialog { width: min(600px, calc(100% - 24px)); max-height: 85vh; padding: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); overflow-y: auto; }
 .member-dialog::backdrop { background: rgb(0 0 0 / .4); }
 .dialog-close { display: flex; justify-content: flex-end; margin-bottom: 8px; }

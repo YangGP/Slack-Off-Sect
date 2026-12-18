@@ -16,6 +16,8 @@ import { normalizeAnalytics } from '@/game/analyticsState'
 import { D7_RULESET, normalizeFaithProgression } from '@/data/faith'
 import { normalizeKarmaProgression } from '@/data/karmaShop'
 import { normalizeSamsara, normalizeWorlds, normalizeChallenge } from '@/data/samsara'
+import { CULTIVATION_ITEMS } from '@/data/disciples'
+import { MARROW_PATH } from '@/data/discipleProgression'
 import { rebuildUnlocked } from './systems/karmaShop'
 
 /** 存档结构版本：v3 起金额字段以十进制字符串保存（v1/v2 为 JSON number）。 */
@@ -212,7 +214,8 @@ export function validateState(state, fresh) {
   }
   result.log = result.log.filter(entry => isRecord(entry) && typeof entry.text === 'string')
     .map(entry => ({ ...entry, id: safeNumber(entry.id), at: safeNumber(entry.at) }))
-  for (const key of ['autosave', 'omenBellEnabled', 'autoCraftOn', 'autoTalentJobs', 'offlineProgress', 'analyticsEnabled', 'sectBreakthroughReserve', 'autoBreakthrough']) {
+  for (const key of ['autosave', 'omenBellEnabled', 'autoCraftOn', 'autoTalentJobs', 'offlineProgress', 'analyticsEnabled', 'sectBreakthroughReserve', 'autoBreakthrough',
+    'autoDisciplePill', 'autoDiscipleWash', 'autoDiscipleGuard']) {
     result.settings[key] = typeof result.settings[key] === 'boolean' ? result.settings[key] : fresh.settings[key]
   }
   result.settings = Object.fromEntries(Object.keys(fresh.settings).map(key => [key, result.settings[key] ?? fresh.settings[key]]))
@@ -227,6 +230,14 @@ export function validateState(state, fresh) {
     result.settings.autoBreakthroughCap >= 1 && result.settings.autoBreakthroughCap < REALMS.length
     ? result.settings.autoBreakthroughCap : 'sect'
   result.settings.autoBreakthroughScope = result.settings.autoBreakthroughScope === 'all' ? 'all' : 'focus'
+  const policies = ['natural', 'universal', 'focus', 'laggard', 'ascension']
+  result.settings.disciplePolicy = policies.includes(result.settings.disciplePolicy) ? result.settings.disciplePolicy : 'focus'
+  result.settings.disciplePolicyFocus = ['inherit', ...policies].includes(result.settings.disciplePolicyFocus) ? result.settings.disciplePolicyFocus : 'inherit'
+  result.settings.autoDisciplePillItem = ['auto', ...CULTIVATION_ITEMS.map(item => item.id)].includes(result.settings.autoDisciplePillItem)
+    ? result.settings.autoDisciplePillItem : 'auto'
+  result.settings.autoDiscipleWashTarget = MARROW_PATH.includes(result.settings.autoDiscipleWashTarget) ? result.settings.autoDiscipleWashTarget : 'heaven'
+  result.settings.discipleReserves = moneyMap(result.settings.discipleReserves, RESOURCE_MAP)
+  result.settings.finalPreparationReserveCount = Math.floor(safeNumber(result.settings.finalPreparationReserveCount, 0, 100000))
   result.settings.autoCraftPriority = Object.hasOwn(CRAFT_MAP, result.settings.autoCraftPriority) ? result.settings.autoCraftPriority : fresh.settings.autoCraftPriority
   result.ui = { ...fresh.ui, ...Object.fromEntries(Object.keys(fresh.ui).map(key => [key, result.ui[key] ?? fresh.ui[key]])) }
   result.ui.collapsedResourceGroups = flags(

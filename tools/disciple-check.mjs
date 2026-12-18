@@ -6,6 +6,7 @@ import { trainDisciples } from './disciple-training.mjs'
 import { recruitArrivals } from '../src/game/systems/disciples.js'
 import { withGameContext } from '../src/game/context.js'
 import { cultivationRequired, cultivationRate, discipleFactor, discipleAnnualBaseUpkeep, discipleDismissalCost, DISCIPLE_DISMISSAL, DISCIPLE_AIDS, SPIRITUAL_ROOTS, SPIRITUAL_ROOT_MAP, rollSpiritualRoot, newDisciple, cultivateDisciple, sortDisciples } from '../src/data/disciples.js'
+import { marrowStepCost } from '../src/data/discipleProgression.js'
 
 export function runDiscipleChecks(E, ok, close) {
   const setup = (total = 2, realm = 4) => {
@@ -537,7 +538,7 @@ export function cultivationItemsRegression(E, { ok, close }) {
   state.samsara.levels.efficientMentoring = 5
   state.samsara.levels.pillAssimilation = 5
   const boosted = E.discipleCultivationPreview(state, derived, [ordinary.id], 'pill', 1)
-  ok('原传功特权等级沿用，药效加成相乘', close(boosted.value, 450))
+  ok('丹华入脉 5 级使五种修炼物品药效统一 ×1.5', close(boosted.value, 450))
   const huge = E.feedDisciples(state, derived, [ordinary.id], 'pill', 'fill')
   ok('巨额库存仅按缺口消费，仍保持Decimal金额', huge.quantity === Math.ceil(cultivationRequired(ordinary.realm) / 450) && state.resources.pill.eq(E.money('1e30').minus(huge.quantity)))
   ordinary.realm = state.realm + 1
@@ -548,9 +549,265 @@ export function cultivationItemsRegression(E, { ok, close }) {
   focused.mentored = true
   state.settings.mentorLimit = 20
   const loaded = normalizeState(state, { preferMembers: true })
-  ok('旧档清理传功开关，保留修为与已购权益', !Object.hasOwn(loaded.disciples.members[1], 'mentored') &&
-    !Object.hasOwn(loaded.settings, 'mentorLimit') && loaded.disciples.members[1].cultivation === focused.cultivation && loaded.samsara.levels.efficientMentoring === 5)
+  ok('旧档清理传功开关并过滤已删除旧权益，保留修为与新表等级', !Object.hasOwn(loaded.disciples.members[1], 'mentored') &&
+    !Object.hasOwn(loaded.settings, 'mentorLimit') && loaded.disciples.members[1].cultivation === focused.cultivation &&
+    loaded.samsara.levels.pillAssimilation === 5 && !Object.hasOwn(loaded.samsara.levels, 'efficientMentoring'))
   E.recompute(loaded, derived)
   ok('旧传功状态无持续扣费或自然加速', !derived.trainingActive && derived.trainingCost.eq(0) &&
     !derived.expenseSources.qi.some(entry => entry.id === 'training') && cultivationRate(focused, true) === cultivationRate(focused))
+}
+
+/** 单个快速回归：初审九项涉及的人选、预算、自动时点、旧档退款与洗髓报价。 */
+export function reviewFixRegression(E, { ok, close }) {
+  // 1. universal 不按重点标记插队；focus 才置顶；重点覆盖为 focus 后不被全局落后扶持压后。
+  {
+    const state = createInitialState()
+    state.realm = 4
+    state.disciples.total = 3
+    state.settings.autoBreakthroughScope = 'all'
+    state.settings.disciplePolicyFocus = 'inherit'
+    const derived = E.createDerived()
+    E.recompute(state, derived)
+    const members = state.disciples.members
+    members[1].focus = true
+    state.settings.disciplePolicy = 'universal'
+    const universal = E.autoRankedMembers(state).map(m => m.id).join(',')
+    state.settings.disciplePolicy = 'focus'
+    const focus = E.autoRankedMembers(state).map(m => m.id).join(',')
+    members[0].realm = 0
+    members[1].realm = 3
+    members[2].realm = 1
+    state.settings.disciplePolicy = 'laggard'
+    state.settings.disciplePolicyFocus = 'focus'
+    const mixed = E.autoRankedMembers(state).map(m => m.id).join(',')
+    ok('普遍按通常顺序、重点置顶，重点覆盖不被后进顺序压后', universal === '1,2,3' && focus === '2,1,3' && mixed === '2,1,3')
+  }
+  // 2. 同一份有限库存按当前方针落到应得的弟子，而不是所有方针都重点优先。
+  {
+    const spent = {}
+    for (const policy of ['focus', 'universal', 'laggard', 'ascension']) {
+      const state = createInitialState()
+      state.realm = 4
+      state.disciples.total = 3
+      state.upgrades.mentorship = true
+      state.samsara.levels.pillHall = 1
+      state.settings.autoBreakthroughScope = 'all'
+      state.settings.autoDisciplePill = true
+      state.settings.autoDisciplePillItem = 'pill'
+      state.settings.sectBreakthroughReserve = false
+      state.settings.trainingQiFloorSeconds = 0
+      state.settings.disciplePolicy = policy
+      const derived = E.createDerived()
+      E.recompute(state, derived)
+      const members = state.disciples.members
+      members[1].focus = true
+      members[0].realm = 1
+      members[1].realm = 2
+      members[2].realm = 0
+      state.resources.pill = E.money(1)
+      E.recompute(state, derived)
+      const step = E.discipleAutomationStep(state, derived)
+      spent[policy] = members.filter(m => m.cultivation > 0).map(m => m.id).join(',') + ':' + step.fed
+    }
+    ok('有限库存按重点/普遍/后进/飞升各自方针分配', spent.focus === '2:1' && spent.universal === '1:1' &&
+      spent.laggard === '3:1' && spent.ascension === '3:1')
+  }
+  // 3. 自动洗髓沿用已排好的名单并去重；完整报价不匹配则拒绝付款。
+  {
+    const state = createInitialState()
+    state.disciples.total = 2
+    state.settings.autoBreakthroughScope = 'all'
+    state.settings.sectBreakthroughReserve = false
+    const derived = E.createDerived()
+    E.recompute(state, derived)
+    const [ordinary, focused] = state.disciples.members
+    focused.focus = true
+    ordinary.spiritualRoot = 'five'
+    focused.spiritualRoot = 'five'
+    state.worlds.marrow.level = 1
+    const step = marrowStepCost(state, 'five', 0)
+    state.resources.clearMarrow = step
+    E.recompute(state, derived)
+    const ids = E.autoRankedMembers(state).map(m => m.id)
+    const ranked = ids.concat(ids[0])
+    const autoPlan = E.marrowWashPreview(state, ranked, 'quad', 0, { ordered: true })
+    const manualPlan = E.marrowWashPreview(state, [ordinary.id, focused.id], 'quad', 0)
+    state.settings.disciplePolicy = 'universal'
+    const reordered = E.autoRankedMembers(state).map(m => m.id)
+    const stale = E.washMarrow(state, derived, reordered, 'quad', 0, autoPlan.quote, { ordered: true })
+    state.settings.disciplePolicy = 'focus'
+    const result = E.washMarrow(state, derived, ranked, 'quad', 0, autoPlan.quote, { ordered: true })
+    ok('自动洗髓保留方针顺序并去重，手动仍按ID，改序后的旧报价不扣款', manualPlan.entries[0]?.id === ordinary.id &&
+      autoPlan.entries.length === 1 && autoPlan.entries[0].id === focused.id && stale.changed === true && stale.applied === 0 &&
+      state.resources.clearMarrow.eq(0) && result.applied === 1 && focused.spiritualRoot === 'quad' && ordinary.spiritualRoot === 'five')
+  }
+  // 4. 全员飞升且止步不高于宗门：与宗门同境者不自动补修，仍可自然修满。
+  {
+    const state = createInitialState()
+    state.realm = 4
+    state.disciples.total = 2
+    state.upgrades.mentorship = true
+    state.upgrades.adaptiveTeaching = true
+    state.samsara.levels.pillHall = 1
+    state.settings.autoBreakthroughScope = 'all'
+    state.settings.sectBreakthroughReserve = false
+    state.settings.trainingQiFloorSeconds = 0
+    state.settings.autoBreakthroughCap = 'sect'
+    state.settings.disciplePolicy = 'ascension'
+    state.settings.autoDisciplePill = true
+    state.settings.autoDisciplePillItem = 'pill'
+    const derived = E.createDerived()
+    E.recompute(state, derived)
+    const [same, lower] = state.disciples.members
+    same.realm = 4
+    lower.realm = 3
+    state.resources.pill = E.money(10)
+    E.recompute(state, derived)
+    const before = E.advanceDiscipleGrowth(state, derived, 0)
+    const step = E.discipleAutomationStep(state, derived, () => 0)
+    ok('全员飞升止步宗门时同境弟子不被自动补修，低于宗门者照常受药', E.autoBreakthroughTarget(state, same) === 4 &&
+      before.fed === 0 && same.cultivation === 0 && lower.cultivation === 3000 && step.fed === 10 && state.resources.pill.eq(0))
+  }
+  // 5. 护道专用材料灵草纳入预算：预留足额时不自动购买护道，裸突破条件满足仍成功。
+  {
+    const state = createInitialState()
+    state.realm = 2
+    state.disciples.total = 1
+    state.upgrades.mentorship = true
+    state.upgrades.adaptiveTeaching = true
+    state.settings.autoBreakthroughScope = 'all'
+    state.settings.sectBreakthroughReserve = false
+    state.settings.trainingQiFloorSeconds = 0
+    state.settings.autoBreakthrough = true
+    state.settings.autoDiscipleGuard = true
+    state.settings.discipleReserves = { herb: 40 }
+    const derived = E.createDerived()
+    E.recompute(state, derived)
+    const member = state.disciples.members[0]
+    member.realm = 1
+    member.cultivation = cultivationRequired(1)
+    state.resources.qi = E.money(100000)
+    state.resources.insight = E.money(100000)
+    state.resources.herb = E.money(40)
+    E.recompute(state, derived)
+    const aid = E.discipleAidPreview(state, member)
+    const result = E.autoBreakthroughStep(state, derived, () => 0)
+    ok('灵草预留参与自动护道合并核价，不买护道但保留裸突破资格', aid.cost.herb?.eq(40) === true && aid.affordable === true &&
+      result.success === 1 && member.realm === 2 && !member.aidBonus && state.resources.herb.eq(40))
+  }
+  // 6. 自动时点可跨调用续接：10×0.1 秒与 1×1 秒的自动服丹/突破结果一致。
+  {
+    const makeState = kind => {
+      const state = createInitialState(123456)
+      state.realm = 4
+      state.disciples.total = 2
+      state.upgrades.mentorship = true
+      state.upgrades.adaptiveTeaching = true
+      state.samsara.levels.pillHall = 1
+      state.settings.autoBreakthroughScope = 'all'
+      state.settings.sectBreakthroughReserve = false
+      state.settings.trainingQiFloorSeconds = 0
+      state.settings.autoBreakthroughCap = 'sect'
+      const derived = E.createDerived()
+      E.recompute(state, derived)
+      for (const member of state.disciples.members) member.spiritualRoot = 'heaven'
+      if (kind === 'pill') {
+        state.settings.autoDisciplePill = true
+        state.settings.autoDisciplePillItem = 'pill'
+        state.resources.pill = E.money(20)
+      } else {
+        state.settings.autoBreakthrough = true
+        const [candidate, capped] = state.disciples.members
+        candidate.realm = 0
+        candidate.cooldown = 1
+        candidate.cultivation = cultivationRequired(0) - 2
+        candidate.failCount = 9
+        capped.realm = 4
+        capped.cultivation = 0
+        state.resources.qi = E.money(1000000)
+        state.resources.insight = E.money(100000)
+        state.resources.herb = E.money(100000)
+      }
+      E.recompute(state, derived)
+      return [state, derived]
+    }
+    const compare = kind => {
+      const [online, onlineDerived] = makeState(kind)
+      const [offline, offlineDerived] = makeState(kind)
+      const total = { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 }
+      for (let i = 0; i < 10; i++) {
+        const report = E.advanceDiscipleGrowth(online, onlineDerived, 0.1)
+        for (const key of Object.keys(total)) total[key] += report[key] || 0
+      }
+      const once = E.advanceDiscipleGrowth(offline, offlineDerived, 1)
+      const sameReport = Object.keys(total).every(key => total[key] === (once[key] || 0))
+      const a = online.disciples.members[0], b = offline.disciples.members[0]
+      const same = sameReport && close(a.cultivation, b.cultivation) && a.realm === b.realm && a.failCount === b.failCount &&
+        online.disciples.autoClock === 0 && offline.disciples.autoClock === 0 && online.resources.pill.eq(offline.resources.pill) &&
+        online.resources.qi.eq(offline.resources.qi) && online.resources.insight.eq(offline.resources.insight) &&
+        online.resources.herb.eq(offline.resources.herb)
+      return same && (kind === 'pill' ? total.fed === 20 : total.success === 1)
+    }
+    ok('自动时点跨在线短片与离线整秒一致', compare('pill') && compare('breakthrough'))
+    const [late, lateDerived] = makeState('breakthrough')
+    const learner = late.disciples.members[0]
+    learner.cultivation = cultivationRequired(0) - 200
+    const lateReport = withGameContext(late, { random: () => 0.999 }, () => E.advanceDiscipleGrowth(late, lateDerived, 120))
+    ok('长段空闲整秒不挤占第100秒的保底突破，余时继续修炼', lateReport.success === 1 &&
+      learner.realm === 1 && close(learner.cultivation, cultivationRate(learner) * 20))
+    const [phaseState, phaseDerived] = makeState('pill')
+    E.advanceDiscipleGrowth(phaseState, phaseDerived, 0.5)
+    const phaseReload = normalizeState(JSON.parse(JSON.stringify(phaseState)))
+    const phaseDerivedReload = E.createDerived()
+    E.recompute(phaseReload, phaseDerivedReload)
+    const phaseKept = close(phaseState.disciples.autoClock, 0.5) && close(phaseReload.disciples.autoClock, 0.5) &&
+      phaseReload.resources.pill.eq(20)
+    for (let i = 0; i < 5; i++) E.advanceDiscipleGrowth(phaseReload, phaseDerivedReload, 0.1)
+    ok('自动培养未满一秒相位随存档保留并续接', phaseKept && phaseReload.disciples.autoClock === 0 &&
+      phaseReload.resources.pill.eq(0))
+  }
+  // 7. 真正缺标记的旧档补退一次；重购并重载不重退。
+  {
+    const legacy = {
+      dao: '0',
+      disciples: { total: 1, jobs: {}, rootSeed: 12345 },
+      samsara: { levels: { cultivation: 1, loyalty: 1, efficientMentoring: 2, pillHall: 4 }, shopOpen: true },
+    }
+    const loaded = normalizeState(legacy)
+    const derived = E.createDerived()
+    E.recompute(loaded, derived)
+    const refunded = loaded.samsara.perkMigration === 1 && loaded.dao.eq('4.6') && loaded.samsara.spent.eq(0) &&
+      loaded.samsara.levels.cultivation === 0 && loaded.samsara.levels.loyalty === 0 && loaded.samsara.levels.pillHall === 1
+    for (let i = 0; i < 3; i++) E.buyDaoPerk(loaded, derived, 'cultivation')
+    const reloaded = normalizeState(JSON.parse(JSON.stringify(loaded)))
+    const reloadedDerived = E.createDerived()
+    E.recompute(reloaded, reloadedDerived)
+    ok('缺迁移标志旧档一次性退款4.6，重购并重载不重退', refunded && loaded.dao.eq('0.4275') && loaded.samsara.spent.eq('4.1725') &&
+      E.daoLevel(reloaded, 'cultivation') === 3 && reloaded.dao.eq('0.4275') && reloaded.samsara.spent.eq('4.1725'))
+  }
+  // 8. 修满后失败只跌、不丢历史贡献；重修至满不增加有效贡献或道果。
+  {
+    const state = createInitialState()
+    state.realm = 2
+    state.disciples.total = 1
+    state.upgrades.mentorship = true
+    state.upgrades.adaptiveTeaching = true
+    state.settings.sectBreakthroughReserve = false
+    state.settings.trainingQiFloorSeconds = 0
+    state.resources.pill = E.money(100)
+    state.resources.qi = E.money(100000)
+    state.resources.insight = E.money(100)
+    const derived = E.createDerived()
+    E.recompute(state, derived)
+    const member = state.disciples.members[0]
+    E.feedDisciples(state, derived, [member.id], 'pill', 'fill')
+    const lifetime = member.lifetimeCultivation
+    const reward = E.daoReward(state).toString()
+    const failed = E.breakthroughDisciples(state, derived, [member.id], () => 1)
+    const row = E.daoContributions(state)[0]
+    const afterFail = failed.failed === 1 && member.realm === 0 && close(member.peakProgress, 1) && E.daoReward(state).toString() === reward && close(row.effective, 1)
+    E.feedDisciples(state, derived, [member.id], 'pill', 'fill')
+    ok('修满后突破失败仍保留本境历史最高与贡献，重修不重复计道果', afterFail && member.lifetimeCultivation > lifetime &&
+      close(member.peakProgress, 1) && close(E.daoContributions(state)[0].effective, 1) && E.daoReward(state).toString() === reward)
+  }
 }

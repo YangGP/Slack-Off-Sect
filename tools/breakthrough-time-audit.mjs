@@ -1,4 +1,5 @@
 import { setGameContext } from '../src/game/context.js'
+import { observeParticleOutput } from './lib/particle-output.mjs'
 /** Run the same attentive reference player with guaranteed, naked or fully aided breakthroughs.
  * Usage after SSR bundling: node bundle.js [baseline|naked|aided|focus|power|rush|rush-naked|rush-aided] [seed] [hours] [selection] [outcome] [stopRealm=10]
  * Rush modes skip optional development, keeping material prerequisites, storage,
@@ -89,11 +90,18 @@ const need = () => E.breakthroughPreview(s, d, options()).cost
 const attempts = Array.from({ length: 11 }, () => ({ tries: 0, success: 0, regression: 0, death: 0, paid: {} }))
 const firstReach = {}, transitions = [], stageSnapshots = {}
 const firstFacilities = {}, firstOutput = {}
+if (mode === 'power') {
+  const resourceObserver = observeParticleOutput(null, id => {
+    firstOutput[id] ??= { hours: +(elapsed / 3600).toFixed(3), realm: s.realm }
+  })
+  setGameContext(s, { now: () => now, random, resourceObserver })
+}
 const observePower = () => {
   for (const id of ['splitArray', 'polarizeArray', 'annihilationFurnace']) {
     if (s.buildings[id]?.count && !firstFacilities[id]) firstFacilities[id] = { hours: +(elapsed / 3600).toFixed(3), realm: s.realm }
   }
-  for (const id of ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'ascensionSeal']) {
+  const outputs = mode === 'power' ? ['qiEnergy', 'ascensionSeal'] : ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'ascensionSeal']
+  for (const id of outputs) {
     if (E.moneyIsPositive(s.resources[id]) && !firstOutput[id]) firstOutput[id] = { hours: +(elapsed / 3600).toFixed(3), realm: s.realm }
   }
 }

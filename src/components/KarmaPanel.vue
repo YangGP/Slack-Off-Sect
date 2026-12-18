@@ -11,8 +11,10 @@ import { state, derived, actions } from '@/game/store'
 import { fmt, fmtAmount, fmtFixed, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyGte } from '@/game/decimal'
 import { KARMA_PERKS } from '@/data/karmaShop'
-import { DAO_PERKS, DAO_TREE, DAO_PERK_MAP } from '@/data/samsara'
-import { daoPerkCost, daoLevel, daoTreeDepth, burnPreview, perkLevel, hasRebuildPlan as hasPlan, memorialUnlocked } from '@/game/engine'
+import { DAO_GROUPS, DAO_PERKS, DAO_TREE, DAO_PERK_MAP, daoContributions } from '@/data/samsara'
+import { REALMS } from '@/data/realms'
+import { HERITAGE_TIERS } from '@/data/discipleProgression'
+import { daoPerkCost, daoReward, daoLevel, daoTreeDepth, bookPurchaseInfo, burnPreview, perkLevel, hasRebuildPlan as hasPlan, memorialUnlocked } from '@/game/engine'
 import { karmaNeedsMet, karmaNeedsText, karmaShopBonuses, perkCost, rebirthCount, permanentMultipliers, rebuildUnlocked } from '@/game/engine'
 
 const balance = computed(() => money(state.karma ?? ZERO))
@@ -22,8 +24,76 @@ const treeDepth = computed(() => daoTreeDepth(state))
 const burnAfter = computed(() => burnPreview(state, derived))
 const ordinaryDaoPerks = DAO_PERKS.filter(meta => !DAO_TREE.includes(meta))
 const daoRows = computed(() => ordinaryDaoPerks.map(meta => ({ meta, cost: daoPerkCost(state, meta.id), level: daoLevel(state, meta.id) })))
+const daoGroups = computed(() => DAO_GROUPS.map(group => ({ ...group, rows: daoRows.value.filter(row => row.meta.group === group.id) })).filter(group => group.rows.length))
 const perkGroup = id => ({ omenBell: '奇遇', openGates: '招募', travelPack: '起步', rosterUnsealed: '名录', wardSeal: '防灾', constructionLineage: '建设', artisanLegacy: '加工', powerCalibration: '供能', worldMaterialThrift: '小界', refinementInsight: '祭炼', archiveWorkflow: '知识' }[id] || '轮回与重建')
-const daoGroup = id => ({ measuredNurture: '供养', efficientMentoring: '服丹培养', pillAssimilation: '服丹培养', peacefulRecovery: '猎场', invitationReserve: '招募', personalAidThrift: '个人护道' }[id] || (id.startsWith('hunt') ? '猎场资格' : '成长'))
+/** 当前/下一级的数值效果；静态 desc 保留完整规则与满级上限。 */
+function levelEffect(meta, level) {
+  const l = level
+  const pct = n => `${Math.round(n * 100)}%`
+  switch (meta.id) {
+    case 'energyRetention': return `灵能自然逸散相对减少 ${15 * l}%`
+    case 'cultivation': return `自然修炼速度 ×${(1 + 0.20 * l).toFixed(2)}`
+    case 'breakthrough': return `普通突破失败率相对减少 ${3 * l}%（保留系数 ${(1 - 0.03 * l).toFixed(2)}）`
+    case 'loyalty': return `自然成长与主动培养 ×${(1 + 0.20 * l).toFixed(2)}`
+    case 'accumulation': return `突破失败损失 ${20 - 2 * l}% 本境需求`
+    case 'persistence': return `连续失败保底第 ${10 - l} 次尝试必成`
+    case 'marrowRefine': return `洗髓清灵髓消耗 −${5 * l}%`
+    case 'peacefulRecovery': return `新发生猎杀伤病时长 −${5 * l}%`
+    case 'personalAidThrift': return `个人护道材料 −${5 * l}%`
+    case 'measuredNurture': return `弟子持续灵气口粮 −${4 * l}%`
+    case 'pillAssimilation': return `五种可补修为丹药效果 +${10 * l}%`
+    case 'pillRetention': return `保留末份溢出药力的 ${10 * l}%（每人本境一笔，不累加）`
+    case 'gradualPills': return '开放自动选丹，手动批量也可选'
+    case 'pillHall': return '开放自动服丹与相应培养预算'
+    case 'recruitment': return `稀有来客境界上限 +${l} 境（最高仍低宗门一境）`
+    case 'invitationReserve': return `礼聘机会容量 +${l}`
+    case 'insightRecruit': return `入宗天赋地、天权重 ×${(1 + 0.10 * l).toFixed(2)} 后归一`
+    case 'rootGrace': return `入宗天、异、双灵根权重 ×${(1 + 0.10 * l).toFixed(2)} 后归一`
+    default: return meta.desc
+  }
+}
+const books = computed(() => Array.from({ length: 10 }, (_, i) => {
+  const realm = i + 1
+  return { ...bookPurchaseInfo(state, realm), realmName: REALMS[realm]?.name || `第${realm}境` }
+}))
+const bookUnlockedCount = computed(() => books.value.filter(book => book.unlocked).length)
+const bookOwnedCount = computed(() => books.value.filter(book => book.owned).length)
+function bookHint(book) {
+  if (book.maxed) return '已满级'
+  if (!book.unlocked) return !state.samsara?.shopOpen ? '道果区未开启' : '尚无真实首人记录'
+  if (!book.owned) return `道果不足（需 ${fmtAmount(book.cost)}）`
+  return `可升至 Lv.${book.level + 1}`
+}
+/** 飞升道果预览：展示的是当前阵容在“飞升成功”时的结算，不改变任何状态。 */
+const ascensionPreview = computed(() => {
+  const rows = daoContributions(state)
+  const totalBase = rows.reduce((n, row) => n + row.base, 0)
+  const totalEffective = rows.reduce((n, row) => n + row.effective, 0)
+  const totalWeighted = rows.reduce((n, row) => n.plus(row.weighted), ZERO)
+  const total = daoReward(state)
+  const cultivationReward = total.minus(1)
+  const shareOf = weighted => totalWeighted.gt(0) ? weighted.div(totalWeighted).toNumber() : 0
+  const realmMap = new Map()
+  for (const row of rows) {
+    const entry = realmMap.get(row.realm) || { realm: row.realm, name: REALMS[row.realm]?.name || `第${row.realm}境`, count: 0, base: 0, effective: 0, weighted: ZERO }
+    entry.count += 1
+    entry.base += row.base
+    entry.effective += row.effective
+    entry.weighted = entry.weighted.plus(row.weighted)
+    realmMap.set(row.realm, entry)
+  }
+  const realms = [...realmMap.values()].sort((a, b) => b.realm - a.realm).map(entry => ({
+    ...entry,
+    baseShare: totalBase > 0 ? entry.base / totalBase : 0,
+    weightedShare: shareOf(entry.weighted),
+    bonus: totalWeighted.gt(0) ? cultivationReward.times(entry.weighted).div(totalWeighted) : ZERO,
+  }))
+  const top = [...rows].sort((a, b) => b.weighted.comparedTo(a.weighted) || a.id - b.id).slice(0, 8).map(row => ({
+    ...row,
+    shareRatio: shareOf(row.weighted),
+  }))
+  return { rows, top, realms, totalBase, totalEffective, totalWeighted, total, cultivationReward }
+})
 /** 当前生效的修持效果汇总（只看等级，与余额无关）。 */
 const bonuses = computed(() => karmaShopBonuses(state))
 /** 头部乘区读派生层：宿慧/因果田等已在 recompute 里并入。 */
@@ -120,12 +190,43 @@ function missingText(missing) {
             </button>
           </div>
         </details>
-        <div class="dao-list">
-          <div v-for="row in daoRows" :key="row.meta.id" class="karma-entry">
-            <div class="karma-entry-head"><HoverTip :label="row.meta.name" :description="row.meta.desc" /><span class="small dim">{{ row.level }}/{{ row.meta.max }} · {{ daoGroup(row.meta.id) }}</span></div>
-            <button class="btn" :disabled="row.level >= row.meta.max || !moneyGte(state.dao, row.cost)" @click="actions.samsara('buyDaoPerk', row.meta.id)">{{ row.level >= row.meta.max ? '已圆满' : `修持 · ${fmtAmount(row.cost)} 道果` }}</button>
+        <div v-for="group in daoGroups" :key="group.id" class="dao-group">
+          <div class="dao-group-title small">{{ group.name }} <span class="dim">· {{ group.rows.filter(row => row.level >= row.meta.max).length }}/{{ group.rows.length }} 项圆满</span></div>
+          <div class="dao-list">
+            <div v-for="row in group.rows" :key="row.meta.id" class="karma-entry dao-entry">
+              <div class="karma-entry-head"><HoverTip :label="row.meta.name" :description="row.meta.desc" /><span class="small dim">{{ row.level }}/{{ row.meta.max }}</span></div>
+              <p class="small dao-effect">当前：{{ row.level ? levelEffect(row.meta, row.level) : '尚未修持' }}<template v-if="row.level < row.meta.max"> → 下一级：{{ levelEffect(row.meta, row.level + 1) }}</template><template v-else>（已满级）</template></p>
+              <p class="small dim dao-max">满级效果：{{ row.meta.desc }}</p>
+              <button class="btn" :disabled="row.level >= row.meta.max || !moneyGte(state.dao, row.cost)" @click="actions.samsara('buyDaoPerk', row.meta.id)">{{ row.level >= row.meta.max ? '已圆满' : `下一级 · ${fmtAmount(row.cost)} 道果` }}</button>
+            </div>
           </div>
         </div>
+        <details class="tree-section small">
+          <summary>传承典籍 · 已开放 {{ bookUnlockedCount }} 篇，可购 {{ bookOwnedCount }} 篇</summary>
+          <p class="dim">典籍为永久宗门历史，跨世保留；每境至多三级，只提升该目标境界的真实培养档位下限，不增加人数、不写入首人。需道果区已开启且本境有过真实成功突破记录。现有道果 {{ fmtAmount(state.dao) }}。</p>
+          <div v-for="book in books" :key="book.realm" class="book-row">
+            <span><b>{{ book.realmName }}</b> · 《{{ book.name }}》 Lv.{{ book.level }}/3</span>
+            <span class="dim">永久下限 {{ HERITAGE_TIERS[book.level].count }} 人档 → 下一级 {{ HERITAGE_TIERS[Math.min(3, book.level + 1)].count }} 人档 · {{ book.maxed ? '已满级' : `${fmtAmount(book.cost)} 道果` }}</span>
+            <button v-if="book.owned" class="btn" @click="actions.samsara('buyHeritageBook', book.realm)">购买典籍 Lv.{{ book.level + 1 }}</button>
+            <span v-else class="dim">{{ bookHint(book) }}</span>
+          </div>
+        </details>
+        <details class="tree-section small ascension-preview" open>
+          <summary>飞升道果预览 · 若本世此刻飞升可得 {{ fmtAmount(ascensionPreview.total) }} 道果（仅预览，不发放）</summary>
+          <p>仙缘余额 {{ fmtAmount(balance) }}（独立结算，不换算为道果） · 基础道果 <b>{{ fmtAmount(1) }}</b> + 培养道果 <b>{{ fmtAmount(ascensionPreview.cultivationReward) }}</b> = 合计 <b>{{ fmtAmount(ascensionPreview.total) }}</b> · 当前已有道果 {{ fmtAmount(state.dao) }}，跨世保留。</p>
+          <p class="dim">加权前总贡献 {{ fmtAmount(ascensionPreview.totalBase) }} → 按同心度加权后 {{ fmtAmount(ascensionPreview.totalEffective) }}；培养道果 = 0.20 × √加权总量，个人分摊只看这部分。飞升全额领取；普通转世不产生道果；挑战失败按合计道果（含基础 1 颗）的 25% 结算；主动重置为 0。已修持消耗不影响预览。</p>
+          <div v-for="row in ascensionPreview.realms" :key="row.realm" class="preview-row">
+            <b>{{ row.name }}</b>（{{ row.count }} 人）：加权前 {{ fmtAmount(row.base) }}（{{ fmtPercent(row.baseShare) }}）→ 加权后 {{ fmtAmount(row.effective) }}（{{ fmtPercent(row.weightedShare) }}）· 培养道果 {{ fmtAmount(row.bonus) }}
+          </div>
+          <p v-if="ascensionPreview.rows.length === 0" class="dim">当前没有弟子，只能得到基础道果。</p>
+          <template v-if="ascensionPreview.top.length">
+            <div class="preview-title small dim">贡献靠前成员（按加权贡献，最多列 8 人）</div>
+            <div v-for="row in ascensionPreview.top" :key="row.id" class="preview-row">
+              #{{ row.id }} {{ row.name }}（{{ REALMS[row.realm]?.name }}）：基数 {{ fmtAmount(row.base) }} → 有效 {{ fmtAmount(row.effective) }}（同心 {{ fmtPercent(row.loyalty) }}）· 预计分得培养道果 {{ fmtAmount(row.share) }}（{{ fmtPercent(row.shareRatio) }}）
+            </div>
+          </template>
+          <p class="dim">历世已解锁典籍 {{ bookUnlockedCount }} 篇，当前可购 {{ bookOwnedCount }} 篇。</p>
+        </details>
       </div>
     </div>
     <p v-else-if="state.samsara.automation" class="small dim">前往香火页，以1道心发愿《仙途开启》，永久开放道果区。<button class="btn" @click="actions.setTab('faith')">前往香火</button></p>
@@ -198,6 +299,15 @@ function missingText(missing) {
 .dao-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0 20px; }
 .dao-list .karma-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .dao-list .karma-entry .btn { margin-top: auto; }
+.dao-group { min-width: 0; }
+.dao-group-title { padding: 10px 0 2px; font-weight: 600; color: var(--accent); }
+.dao-effect { margin: 0; overflow-wrap: anywhere; }
+.dao-max { margin: 0; overflow-wrap: anywhere; }
+.book-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line-soft); min-width: 0; }
+.book-row > :first-child { min-width: 12em; }
+.preview-row { padding: 4px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.preview-title { margin-top: 8px; font-weight: 600; }
+.ascension-preview p { margin: 4px 0; overflow-wrap: anywhere; }
 .karma-balances {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 106px), 1fr));

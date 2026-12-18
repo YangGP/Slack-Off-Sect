@@ -581,7 +581,7 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
   const afterConsume = rawUpkeep.minus(reduction)
   // 宜居度减耗单独记账：必须进入 expenseList，否则界面/净流量与实际库存不一致。
   const habitabilityReduction = afterConsume.times(habitabilityUpkeepReduction)
-  const nurtureReduction = afterConsume.minus(habitabilityReduction).times(0.02 * daoLevel(state, 'measuredNurture'))
+  const nurtureReduction = afterConsume.minus(habitabilityReduction).times(0.04 * daoLevel(state, 'measuredNurture'))
   const upkeep = afterConsume.minus(habitabilityReduction).minus(nurtureReduction)
 
   // 把来源折算成最终数值（所有来源共享同一组乘区，所以按比例缩放即可对上总额）

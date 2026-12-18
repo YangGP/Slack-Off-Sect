@@ -1,19 +1,21 @@
 import { withResourceAction } from '../resourceObservation'
 import { JOBS } from '@/data/jobs'
 import { isJobUnlocked, pushLog, idleDisciples, canAfford, payCost, arrivalInterval, isManualRecruit, realmCost } from './core'
-import { syncDisciples, recountDisciples, discipleDismissalCost, cultivationRequired, DISCIPLE_GROWTH, DISCIPLE_AIDS, realmBaseChance, newDisciple, cultivateDisciple, SPIRITUAL_ROOT_MAP, RECRUIT_TIER_MAP, recruitCost, recruitRealmRange, rollRecruitRealm, rootBreakthroughBonus } from '@/data/disciples'
+import { syncDisciples, recountDisciples, discipleDismissalCost, cultivationRequired, DISCIPLE_GROWTH, DISCIPLE_AIDS, realmBaseChance, newDisciple, cultivateDisciple, SPIRITUAL_ROOT_MAP, RECRUIT_TIER_MAP, recruitCost, recruitRealmRange, rollRecruitRealm, rootBreakthroughBonus, updatePeakProgress, recruitRootWeights, recruitTalentWeights } from '@/data/disciples'
 import { talentBonus, gainBreakthroughTalent, upgradeTalent, TALENT_MAP } from '@/data/talents'
 import { recompute } from './economy'
 import { REALMS, BREAKTHROUGH } from '@/data/realms'
 import { gameRandom } from '../context'
 import { CONFIG } from '@/data/config'
 import { isModuleEnabled } from '@/data/modules'
-import { ONE, ZERO, money, moneyAvailable, moneyEq, moneyLt, moneyMax, moneySubtract, moneySum } from '../decimal'
+import { ZERO, money, moneyAvailable, moneyEq, moneyIsPositive, moneyLt, moneySubtract, moneySum } from '../decimal'
 import { fmtAmount } from '../format'
-import { SAMSARA, daoLevel, discipleSpeed, rememberDisciple, invitationCapacity } from '@/data/samsara'
+import { SAMSARA, FINAL_PREPARATION_COST, daoLevel, discipleSpeed, loyaltyGrowthSpeed, rememberDisciple, invitationCapacity } from '@/data/samsara'
 import { cultivationRate } from '@/data/disciples'
+import { accumulationLoss, persistencePity, FAILURE_BONUS_PER_TRY, HERITAGE_TIERS, currentLifeNumber, effectiveHeritage } from '@/data/discipleProgression'
+import { feedDisciplesAuto, marrowWashPreview, washMarrow } from './discipleCultivation'
 
-/** 资源和培养名额有限时，手动批量与自动操作均优先重点弟子。 */
+/** 手动批量优先重点弟子，自动培养另按方针排序。 */
 function trainingOrder(members) {
   return [...members].sort((a, b) => (b.focus === true ? 1 : 0) - (a.focus === true ? 1 : 0) || a.id - b.id)
 }
@@ -113,25 +115,86 @@ export function discipleBreakthroughPreview(state, member) {
   // 破境费用按成长系数精确缩放，允许小于 1 的材料费用。
   const cost = Object.fromEntries(Object.entries(REALMS[target]?.cost || {}).map(([id, amount]) =>
     [id, money(amount).times(DISCIPLE_GROWTH.costFactor)]))
-  const baseChance = Math.min(BREAKTHROUGH.chanceCap, realmBaseChance(target) * DISCIPLE_GROWTH.successFactor +
+  // A.2：普通合成（不含明心破障）→ 夹到上限 → 明心破障相对减少失败率 → 再夹上限；
+  // 连续失败保底在最后判定，优先级最高。传承加点只按突破目标境界取最高已达档。
+  const heritage = target >= 1 && target <= 10 ? effectiveHeritage(state, target) : { speed: 0, breakthrough: 0 }
+  const failCount = Math.max(0, Math.floor(member.failCount || 0))
+  const legacyBase = realmBaseChance(target) * DISCIPLE_GROWTH.successFactor +
     Math.max(0, state.realm - target) * DISCIPLE_GROWTH.guidance + talentBonus(member, 'breakthrough') +
-    rootBreakthroughBonus(member) / 100 + (member.aidBonus || 0))
-  const chance = Math.min(BREAKTHROUGH.chanceCap, 1 - (1 - baseChance) * Math.pow(0.93, daoLevel(state, 'breakthrough')))
+    rootBreakthroughBonus(member) / 100 + (member.aidBonus || 0) + heritage.breakthrough + failCount * FAILURE_BONUS_PER_TRY
+  const normal = Math.min(BREAKTHROUGH.chanceCap, Math.max(0, legacyBase))
+  const reduced = Math.min(BREAKTHROUGH.chanceCap, 1 - (1 - normal) * (1 - 0.03 * daoLevel(state, 'breakthrough')))
+  const pity = persistencePity(daoLevel(state, 'persistence'))
+  const pityReady = failCount >= pity - 1
+  const chance = pityReady ? 1 : reduced
+  const lossRatio = accumulationLoss(daoLevel(state, 'accumulation'))
   const status = target >= REALMS.length ? '已至最高境界' : member.cooldown > 0 ? '突破调息中' :
     member.cultivation < required ? '修炼中' : target > state.realm ? '受宗门境界限制' : '待突破'
-  return { target, required, cost, chance, status, ready: status === '待突破', affordable: canAfford(state, cost) }
+  return { target, required, cost, chance, normalChance: reduced, baseChance: normal, heritageBonus: heritage.breakthrough || 0,
+    failCount, failBonus: failCount * FAILURE_BONUS_PER_TRY, pity, pityReady, lossRatio, status, ready: status === '待突破', affordable: canAfford(state, cost) }
+}
+
+/**
+ * B：批次结束提交真实成功者：本世计数、永久史与纪事同轮写入。
+ * 同批同境只报最高新档；首位突破按实际结算顺序记录并逐境即时留痕。
+ */
+export function commitHeritageBreakthroughs(state, records) {
+  if (!records?.length) return
+  const disciples = state.disciples
+  disciples.heritage ??= { counts: Array(11).fill(0) }
+  const counts = disciples.heritage.counts
+  const history = state.samsara.heritage ??= { first: {}, maxSingleLife: {}, highestRealm: 0 }
+  history.first ??= {}; history.maxSingleLife ??= {}
+  const life = currentLifeNumber(state)
+  const tierBefore = new Map()
+  for (const { member, targetRealm } of records) {
+    if (!(targetRealm >= 1 && targetRealm <= 10)) continue
+    // 记下的是含永久典籍保底后的实际生效档，而不是单看本世人数。
+    if (!tierBefore.has(targetRealm)) tierBefore.set(targetRealm, effectiveHeritage(state, targetRealm).tier)
+    counts[targetRealm] = Math.max(0, Math.floor(counts[targetRealm] || 0)) + 1
+    const realmName = REALMS[targetRealm]?.name || `第${targetRealm}境`
+    if (!history.first[targetRealm]) {
+      history.first[targetRealm] = { name: member.name, memberId: member.id, life }
+      pushLog(state, `${member.name}成为本世首位突破${realmName}的弟子，${realmName}传承载入史册。`, 'good')
+    }
+    history.maxSingleLife[targetRealm] = Math.max(history.maxSingleLife[targetRealm] || 0, counts[targetRealm])
+    history.highestRealm = Math.max(history.highestRealm || 0, targetRealm)
+  }
+  for (const [targetRealm, before] of tierBefore) {
+    const after = effectiveHeritage(state, targetRealm).tier
+    if (after > before) {
+      const realmName = REALMS[targetRealm]?.name || `第${targetRealm}境`
+      pushLog(state, `${realmName}传承升至【${HERITAGE_TIERS[after].count}人档】：该境弟子修炼速度 +${Math.round(HERITAGE_TIERS[after].speed * 100)}%，突破率 +${Math.round(HERITAGE_TIERS[after].breakthrough * 100)}%。`, 'good')
+    }
+  }
 }
 
 /** 单次突破结算：预览与实付同一入口；手动批量与自动突破共用，保证两处行为一致。返回是否成功。 */
-function settleDiscipleBreakthrough(state, member, preview, random) {
+function settleDiscipleBreakthrough(state, member, preview, random, heritageRecords = []) {
   payCost(state, preview.cost)
   // 累计灵气消耗是金额：逐次精确累加，不做安全整数截断。
   member.totalQiConsumed = money(member.totalQiConsumed ?? ZERO).plus(preview.cost.qi ?? ZERO)
   // 本次尝试已结算，消耗待生效的个人护道（无论成败）。
   member.aidBonus = 0
   if (random() < preview.chance) {
+    const targetRealm = member.realm + 1
     member.realm++
     member.cultivation = 0
+    member.failCount = 0
+    member.peakProgress = 0
+    // E.2 结转药力只向下一境转入一次；到渡劫（无下一境）时丢弃，不跨世/不累计。
+    const carried = Math.max(0, Number(member.pendingPill) || 0)
+    member.pendingPill = 0
+    if (targetRealm < 10 && carried > 0) {
+      const nextRequired = cultivationRequired(targetRealm)
+      const incoming = Math.min(nextRequired, carried)
+      if (incoming > 0) {
+        member.cultivation = Math.min(nextRequired, member.cultivation + incoming)
+        member.lifetimeCultivation = Math.min(Number.MAX_SAFE_INTEGER, (member.lifetimeCultivation || 0) + incoming)
+        updatePeakProgress(member)
+      }
+    }
+    if (targetRealm >= 1 && targetRealm <= 10) heritageRecords.push({ member, targetRealm })
     const talent = gainBreakthroughTalent(state.disciples, member, undefined, { includeHunting: isModuleEnabled(state, 'hunting') })
     if (talent) pushLog(state, `${member.name}突破后领悟天赋【${TALENT_MAP[talent.id].name}】`, 'good')
     const upgraded = upgradeTalent(state.disciples, member)
@@ -139,7 +202,8 @@ function settleDiscipleBreakthrough(state, member, preview, random) {
     return true
   }
   // 首版只损失本境修为与材料，不引入个人死亡或永久停滞；20% 重修损失是自动重试的天然节流。
-  member.cultivation *= 1 - DISCIPLE_GROWTH.failureLoss
+  member.cultivation *= 1 - accumulationLoss(daoLevel(state, 'accumulation'))
+  member.failCount = Math.min(1000000, Math.max(0, Math.floor(member.failCount || 0)) + 1)
   member.cooldown = DISCIPLE_GROWTH.cooldown
   return false
 }
@@ -175,10 +239,12 @@ export function breakthroughDisciples(state, derived, ids, random = () => gameRa
   return withResourceAction(state, { type: 'breakthroughDisciples', id: null }, () => {
     const { entries, skipped, insufficient, reserved } = discipleBatchBreakthroughPreview(state, derived, ids, respectReserve)
     const result = { success: 0, failed: 0, skipped, insufficient, reserved }
+    const heritageRecords = []
     for (const { member, preview } of entries) {
-      if (settleDiscipleBreakthrough(state, member, preview, random)) result.success++
+      if (settleDiscipleBreakthrough(state, member, preview, random, heritageRecords)) result.success++
       else result.failed++
     }
+    commitHeritageBreakthroughs(state, heritageRecords)
     autoAssignTalentJobs(state)
     if (result.success || result.failed) pushLog(state, `弟子突破：成功 ${result.success} 人，失败 ${result.failed} 人${result.insufficient ? '，材料不足，已停止' : ''}${result.reserved ? '，已保留宗门破境材料' : ''}`, result.failed ? 'info' : 'good')
     recompute(state, derived)
@@ -187,38 +253,130 @@ export function breakthroughDisciples(state, derived, ids, random = () => gameRa
   })
 }
 
+/** E.3 培养方针（全宗默认 + 重点弟子可覆盖；重点可选“继承”）。方针只影响排序/目标，不打开开关。 */
+export const DISCIPLE_POLICIES = ['natural', 'universal', 'focus', 'laggard', 'ascension']
+export function disciplePolicyFor(state, member) {
+  const globalPolicy = DISCIPLE_POLICIES.includes(state.settings?.disciplePolicy) ? state.settings.disciplePolicy : 'focus'
+  const focusPolicy = state.settings?.disciplePolicyFocus
+  if (member?.focus === true && DISCIPLE_POLICIES.includes(focusPolicy)) return focusPolicy
+  return globalPolicy
+}
+
 /**
- * 自动突破：在线与有效离线共用；推进器按修满和调息边界调用。
- * 默认关闭、经《因材施教》解锁；重点名单优先、按个体记录顺序结算，保证可复现。
- * 缺料、触宗门材料保留或击穿灵气底线即跳过并等待（不停止后续人选），不超支、不进负债、不自动降级目标；
- * 预留规则优先于自动突破。不主动使用个人护道；已预付的护道随共用结算入口自然生效。
+ * 自动补修/突破的有效目标上限：任何方针（包括全员飞升）都受玩家止步与当前宗门境界约束。
+ * “渡劫”只是全员飞升的推荐方向，不是越级付料的授权；实际可自然修满的本境仍可正常修炼。
  */
-export function autoBreakthroughStep(state, derived, random = () => gameRandom(state)) {
-  if (state.settings?.autoBreakthrough !== true) return { success: 0, failed: 0, skipped: 0 }
-  const capSetting = state.settings.autoBreakthroughCap
-  const cap = capSetting === 'sect' || !Number.isInteger(capSetting)
-    ? state.realm : Math.max(0, Math.min(state.realm, capSetting))
-  const scopeAll = state.settings.autoBreakthroughScope === 'all'
-  const reserve = state.settings.sectBreakthroughReserve !== false
-    ? realmCost(state, derived, state.realm + 1) || {} : {}
-  const qiFloor = money(derived.upkeep).times(state.settings?.trainingQiFloorSeconds || 0)
+export function autoBreakthroughTarget(state, member) {
+  const setting = state.settings?.autoBreakthroughCap
+  const sectCeiling = Math.max(0, Math.min(10, Number(state.realm) || 0))
+  const userCeiling = Number.isInteger(setting) ? Math.max(0, Math.min(10, setting)) : sectCeiling
+  return Math.min(sectCeiling, userCeiling)
+}
+
+/** 自动突破资格（不含“修满/调息结束”这些时点条件）。 */
+export function autoBreakthroughAllowed(state, derived, member) {
+  if (state.settings?.autoBreakthrough !== true || !derived.autoDiscipleBreakthroughUnlocked) return false
+  const policy = disciplePolicyFor(state, member)
+  if (policy === 'natural') return false
+  if (state.settings.autoBreakthroughScope !== 'all' && member.focus !== true) return false
+  return member.realm + 1 <= autoBreakthroughTarget(state, member)
+}
+
+/**
+ * E.3 预算底线：同资源取所有适用底线最大值。
+ * 宗门下一境破境保留（丹堂/授徒研究后生效）、灵气口粮秒数折算、玩家预留、终极准备按人数动态预留。
+ * 新增自动消费逐项检查实际扣款后仍不低于底线；手动单人原有特例不变。
+ */
+export function autoSpendFloors(state, derived) {
+  const floors = {}
+  const raise = (id, amount) => {
+    if (!id || !Object.hasOwn(state.resources, id)) return
+    const value = money(amount ?? 0)
+    if (value.gt(floors[id] ?? ZERO)) floors[id] = value
+  }
+  if (state.settings?.sectBreakthroughReserve !== false) {
+    const cost = realmCost(state, derived, state.realm + 1) || {}
+    for (const [id, amount] of Object.entries(cost)) raise(id, amount)
+  }
+  raise('qi', money(derived.upkeep ?? 0).times(state.settings?.trainingQiFloorSeconds || 0))
+  for (const [id, amount] of Object.entries(state.settings?.discipleReserves || {})) raise(id, amount)
+  const count = Math.max(0, Math.floor(state.settings?.finalPreparationReserveCount || 0))
+  if (count > 0) for (const [id, amount] of Object.entries(FINAL_PREPARATION_COST)) raise(id, money(amount).times(count))
+  return floors
+}
+
+export function autoBudgetAllows(state, cost, floors = {}) {
+  for (const [id, amount] of Object.entries(cost || {})) {
+    const spend = money(amount ?? 0)
+    if (!moneyIsPositive(spend)) continue
+    if (money(state.resources[id] ?? ZERO).minus(spend).lt(floors[id] ?? ZERO)) return false
+  }
+  return true
+}
+
+const autoScopeAllows = (state, member) => state.settings?.autoBreakthroughScope === 'all' || member.focus === true
+const cultivationProgressRatio = member => {
+  const required = cultivationRequired(member.realm)
+  return required > 0 ? member.cultivation / required : 0
+}
+/**
+ * 先筛范围、方针与资格，再按各自有效方针排序：
+ * 重点优先；后进扶持/全员飞升按低境、同境低进度优先；普遍培养只按通常记录顺序。
+ * 因此全域“后进扶持”时，被重点覆盖为“重点培养”的弟子仍排在全体后进者之前；
+ * 全域“普遍培养”时，被重点覆盖为扶持方针的成员也会先获得扶持预算。同组平局用 ID。
+ */
+export function autoRankedMembers(state) {
+  const list = state.disciples.members.filter(member => autoScopeAllows(state, member) && disciplePolicyFor(state, member) !== 'natural')
+  const lagType = policy => policy === 'laggard' || policy === 'ascension'
+  const priority = policy => policy === 'focus' ? 0 : lagType(policy) ? 1 : 2
+  return list.sort((a, b) => {
+    const pa = disciplePolicyFor(state, a), pb = disciplePolicyFor(state, b)
+    const ga = priority(pa), gb = priority(pb)
+    if (ga !== gb) return ga - gb
+    if (ga === 0) return (b.focus === true ? 1 : 0) - (a.focus === true ? 1 : 0) || a.id - b.id
+    if (ga === 1) return a.realm - b.realm || cultivationProgressRatio(a) - cultivationProgressRatio(b) || a.id - b.id
+    return a.id - b.id
+  })
+}
+
+const mergeCosts = (a, b) => {
+  const out = { ...a }
+  for (const [id, amount] of Object.entries(b || {})) out[id] = money(out[id] ?? ZERO).plus(amount)
+  return out
+}
+
+/**
+ * 自动突破：在线与有效离线共用，默认关闭，经《因材施教》解锁，按当前培养方针依次处理。
+ * 缺料、触任何适用保留底线即跳过并等待（不停止其余人选），不超支、不进负债、不自动降级目标。
+ * 自动护道只与“已开启且本次可执行”的突破合并核价；付不起护道时按原条件裸试，不预扣闲置护道。
+ */
+function autoBreakthroughOnce(state, derived, random) {
   const result = { success: 0, failed: 0, skipped: 0 }
-  // 执行顺序：先重点名单，再按个体记录顺序（§2.2.1）。
-  const candidates = trainingOrder(state.disciples.members)
-  for (const member of candidates) {
-    if (!scopeAll && member.focus !== true) continue
-    if (member.realm + 1 > cap) continue
+  if (state.settings?.autoBreakthrough !== true || !derived.autoDiscipleBreakthroughUnlocked) return result
+  const floors = autoSpendFloors(state, derived)
+  const heritageRecords = []
+  for (const member of autoRankedMembers(state)) {
+    if (!autoBreakthroughAllowed(state, derived, member)) continue
     if (member.cooldown > 0 || member.cultivation < cultivationRequired(member.realm)) continue
-    const preview = discipleBreakthroughPreview(state, member)
+    let preview = discipleBreakthroughPreview(state, member)
     if (!preview.ready) continue
-    if (!preview.affordable) { result.skipped++; continue }
-    if (Object.entries(reserve).some(([id, amount]) => Object.hasOwn(preview.cost, id) &&
-      moneyLt(moneySubtract(state.resources[id] ?? ZERO, preview.cost[id]), money(amount)))) { result.skipped++; continue }
-    // 突破费用中的灵气不得击穿培养预算的灵气底线（§2.2.2）。
-    if (preview.cost.qi && moneyLt(moneySubtract(state.resources.qi ?? ZERO, preview.cost.qi), qiFloor)) { result.skipped++; continue }
-    if (settleDiscipleBreakthrough(state, member, preview, random)) result.success++
+    let aid = null
+    // 保底（含降 N 后已够格）必成，不再自动购买新护道；已有预付者照常结算。
+    if (state.settings.autoDiscipleGuard === true && !(member.aidBonus > 0) && !preview.pityReady) {
+      const ap = discipleAidPreview(state, member)
+      if (ap.available && ap.affordable && autoBudgetAllows(state, mergeCosts(preview.cost, ap.cost), floors)) aid = ap
+    }
+    if (aid) {
+      // 合并核价已通过；先付护道再按含加成的新预览复核扣款后仍不低于底线。
+      payCost(state, aid.cost)
+      member.aidBonus = aid.bonus
+      preview = discipleBreakthroughPreview(state, member)
+      if (!preview.ready || !autoBudgetAllows(state, preview.cost, floors)) { result.skipped++; continue }
+    } else if (!autoBudgetAllows(state, preview.cost, floors)) { result.skipped++; continue }
+    if (settleDiscipleBreakthrough(state, member, preview, random, heritageRecords)) result.success++
     else result.failed++
   }
+  commitHeritageBreakthroughs(state, heritageRecords)
   if (result.success || result.failed) {
     autoAssignTalentJobs(state)
     pushLog(state, `自动突破：成功 ${result.success} 人，失败 ${result.failed} 人`, result.failed ? 'info' : 'good')
@@ -227,40 +385,131 @@ export function autoBreakthroughStep(state, derived, random = () => gameRandom(s
   return result
 }
 
-/** 一个离线段内按个人修满/调息边界推进；最多64个边界，不按秒循环。 */
+/** 对外保留的自动突破入口；与统一自动处理点共用同一个结算函数，不存在第二套自动突破。 */
+export function autoBreakthroughStep(state, derived, random = () => gameRandom(state)) {
+  return autoBreakthroughOnce(state, derived, random)
+}
+
+function autoWashOnce(state, derived) {
+  if (state.settings?.autoDiscipleWash !== true || !(state.worlds?.marrow?.level > 0)) return 0
+  const target = state.settings.autoDiscipleWashTarget || 'heaven'
+  const ids = autoRankedMembers(state).map(member => member.id)
+  if (!ids.length) return 0
+  const keep = autoSpendFloors(state, derived).clearMarrow ?? ZERO
+  const plan = marrowWashPreview(state, ids, target, keep, { ordered: true })
+  if (!plan.entries.length) return 0
+  const result = washMarrow(state, derived, ids, target, keep, plan.quote, { ordered: true })
+  return result.applied || 0
+}
+
+/**
+ * E.2 自动服丹：固定品种模式不换丹；自动选丹需《循序渐进》。
+ * 自动选丹在允许清单与可用库存（份数）里，从大到小按不溢出的完整份数补入；
+ * 剩余不足一份时选能补足且溢出最小的一份（同效按配置顺序）；无可补足项才部分补入。
+ * 自动模式的所有选丹与付款共用同一份带预算底线的计划，手动模式仍走手动预览。
+ */
+function autoPillOnce(state, derived) {
+  if (state.settings?.autoDisciplePill !== true || !derived.discipleTrainingUnlocked || daoLevel(state, 'pillHall') <= 0) return 0
+  const fixed = state.settings.autoDisciplePillItem || 'auto'
+  const autoSelect = fixed === 'auto'
+  if (autoSelect && daoLevel(state, 'gradualPills') <= 0) return 0
+  const floors = autoSpendFloors(state, derived)
+  const eligibleIds = autoRankedMembers(state).filter(member =>
+    member.realm <= state.realm && member.realm < 10 && member.realm < autoBreakthroughTarget(state, member) &&
+    member.cultivation < cultivationRequired(member.realm)).map(member => member.id)
+  if (!eligibleIds.length) return 0
+  // 先按方针排好全部候选与共用库存，一次计划、一次付款、一次重算；空库存由预览早退。
+  const options = autoSelect ? { floors, ordered: true }
+    : { floors, ordered: true, itemId: fixed, epsilon: 1e-12 }
+  const plan = feedDisciplesAuto(state, derived, eligibleIds, options)
+  const fedTotal = plan.applied ? plan.quantity : 0
+  if (fedTotal > 0) pushLog(state, `自动服丹：为弟子补入 ${fedTotal} 份丹药。`, 'info')
+  return fedTotal
+}
+
+/** 是否有任一自动培养开关具备本次前置（用于切片/触发，不表示一定买得起）。 */
+export function discipleAutomationActive(state, derived) {
+  const s = state.settings || {}
+  if (s.autoDiscipleWash === true && (state.worlds?.marrow?.level || 0) > 0) return true
+  if (s.autoDisciplePill === true && derived.discipleTrainingUnlocked && daoLevel(state, 'pillHall') > 0 &&
+    (s.autoDisciplePillItem !== 'auto' || daoLevel(state, 'gradualPills') > 0)) return true
+  if (s.autoBreakthrough === true && derived.autoDiscipleBreakthroughUnlocked) return true
+  return false
+}
+
+/**
+ * E.3 统一自动处理点：任何子开关独立生效；每个自动处理点按 洗髓→补修→尝试突破 顺序。
+ * 付费前重新计算资格与余额；无变化/无料/上限即退出，不递归、不零时间重调。
+ * 在线 tick 与有效离线的同一 advanceDiscipleGrowth 都会调用本入口。
+ */
+export function discipleAutomationStep(state, derived, random = () => gameRandom(state)) {
+  const result = { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 }
+  if (!discipleAutomationActive(state, derived)) return result
+  result.washed = autoWashOnce(state, derived)
+  result.fed = autoPillOnce(state, derived)
+  if (state.settings?.autoBreakthrough === true && derived.autoDiscipleBreakthroughUnlocked) {
+    const br = autoBreakthroughOnce(state, derived, random)
+    result.success = br.success; result.failed = br.failed; result.skipped = br.skipped
+  }
+  return result
+}
+
+/** 真实自然修炼速率（含修行沃土与当前目标境界传承）；界面和培养边界共用。 */
+export function discipleCultivationRate(state, member) {
+  return cultivationRate(member) * discipleSpeed(state) *
+    (1 + effectiveHeritage(state, Math.min(10, (member?.realm || 0) + 1)).speed)
+}
+
+// 同一培养段内没有外部入库。上个处理点没有动作时，下一次可能的变化
+// 是某人同时修满且结束调息。已就绪但缺料者等下个经济段再检查。
+function nextBreakthroughDelay(state, derived) {
+  let delay = Infinity
+  if (!state.settings.autoBreakthrough || !derived.autoDiscipleBreakthroughUnlocked) return delay
+  for (const member of state.disciples.members) {
+    if (!autoBreakthroughAllowed(state, derived, member)) continue
+    const gap = cultivationRequired(member.realm) - member.cultivation
+    const wait = Math.max(member.cooldown, gap > 0 ? gap / discipleCultivationRate(state, member) : 0)
+    if (wait > 0) delay = Math.min(delay, Math.ceil(wait - 1e-9))
+  }
+  return Math.max(1, delay)
+}
+
 export function advanceDiscipleGrowth(state, derived, seconds) {
   let remaining = seconds
-  const speed = discipleSpeed(state), loyaltySpeed = 1 + daoLevel(state, 'loyalty') * 0.25
-  const auto = derived.autoDiscipleBreakthroughUnlocked && state.settings.autoBreakthrough === true
-  if (auto && seconds > 1) autoBreakthroughStep(state, derived)
-  for (let step = 0; remaining > 1e-7 && step < 64; step++) {
-    let slice = remaining
-    if (auto && remaining > 1) {
-      for (const member of state.disciples.members) {
-        if (member.realm >= state.realm || (state.settings.autoBreakthroughScope !== 'all' && !member.focus)) continue
-        const cap = state.settings.autoBreakthroughCap
-        if (Number.isInteger(cap) && member.realm + 1 > cap) continue
-        const required = cultivationRequired(member.realm)
-        if (member.cooldown > 0) slice = Math.min(slice, member.cooldown)
-        else if (member.cultivation < required) {
-          const rate = cultivationRate(member) * speed
-          if (rate > 0) slice = Math.min(slice, (required - member.cultivation) / rate)
-        }
-      }
-    }
-    // 避免浮点误差产生零长步；修满后通过同一结算入口校验全部保留量。
-    slice = Math.max(Math.min(remaining, slice), Math.min(remaining, 1e-6))
-    for (const member of state.disciples.members) cultivateDisciple(member, slice, speed, loyaltySpeed)
-    remaining -= slice
-    if (auto) autoBreakthroughStep(state, derived)
+  const speed = discipleSpeed(state), loyaltySpeed = loyaltyGrowthSpeed(state)
+  const report = { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 }
+  // B：速率逐人按当前目标境界的传承实时计算（突破后档位立刻变化）；实际修炼与切片共用同一速率。
+  const memberSpeed = member => speed * (1 + effectiveHeritage(state, Math.min(10, member.realm + 1)).speed)
+  const auto = discipleAutomationActive(state, derived)
+  // 在线 100ms 小步与离线 1s 步共用同一个可跨调用延续的自动相位：每累计满 1 秒处理一次。
+  // 单次调用最多推进 64 个处理点（长离线仍为有界段）；超限后的剩余时间只保守修炼，不追补无限重试。
+  const clockFrom = Number.isFinite(state.disciples.autoClock)
+    ? Math.max(0, Math.min(1, state.disciples.autoClock)) % 1 : 0
+  const epsilon = 1e-9
+  let delay = 1 - clockFrom
+  for (let ticks = 0; auto && remaining > epsilon && ticks < 64; ticks++) {
+    if (remaining + epsilon < delay) break
+    const slice = Math.min(remaining, delay)
+    if (slice > 0) for (const member of state.disciples.members) cultivateDisciple(member, slice, memberSpeed(member), loyaltySpeed)
+    remaining = Math.max(0, remaining - slice)
+    const step = discipleAutomationStep(state, derived)
+    for (const key of Object.keys(report)) report[key] += step[key] || 0
+    if (remaining + epsilon < 1) break
+    // 有人突破或消耗资源后，下一秒需要重新判断可用库存、传承、药力与重修。
+    delay = step.success || step.failed || step.washed || step.fed ? 1 : nextBreakthroughDelay(state, derived)
   }
-  if (remaining > 0) for (const member of state.disciples.members) cultivateDisciple(member, remaining, speed, loyaltySpeed)
+  if (remaining > epsilon) {
+    for (const member of state.disciples.members) cultivateDisciple(member, remaining, memberSpeed(member), loyaltySpeed)
+  }
+  const phase = (clockFrom + seconds) % 1
+  state.disciples.autoClock = auto && phase > epsilon && phase < 1 - epsilon ? phase : 0
   if ((state.invitations ?? 3) < invitationCapacity(state)) {
     state.invitationTimer = (state.invitationTimer || 0) + seconds
     const gained = Math.floor(state.invitationTimer / SAMSARA.invitationSeconds)
     state.invitations = Math.min(invitationCapacity(state), (state.invitations || 0) + gained)
     state.invitationTimer %= SAMSARA.invitationSeconds
   } else state.invitationTimer = 0
+  return report
 }
 
 /**
@@ -290,10 +539,13 @@ export function recruitArrivals(state, derived, dt, { silent = false } = {}) {
   const room = Math.max(0, Math.min(Math.floor(derived.maxDisciples), safeTotal) - state.disciples.total)
   const arrived = Math.max(0, Math.min(Math.floor(timer / interval), room))
   state.arrivalTimer = timer - arrived * interval
+  const insight = daoLevel(state, 'insightRecruit'), grace = daoLevel(state, 'rootGrace')
+  const quality = insight > 0 ? { tierWeights: recruitTalentWeights(null, insight) } : null
+  const rootWeights = recruitRootWeights(grace)
   for (let i = 1; i <= arrived; i++) {
     const realm = rollRecruitRealm(state.disciples, RECRUIT_TIER_MAP.small, state.realm, daoLevel(state, 'recruitment'))
-    const member = newDisciple(state.disciples, null, { realm, includeHunting: isModuleEnabled(state, 'hunting') })
-    cultivateDisciple(member, Math.min(dt, timer - i * interval), discipleSpeed(state), 1 + daoLevel(state, 'loyalty') * 0.25)
+    const member = newDisciple(state.disciples, null, { realm, quality, includeHunting: isModuleEnabled(state, 'hunting'), rootWeights })
+    cultivateDisciple(member, Math.min(dt, timer - i * interval), discipleSpeed(state) * (1 + effectiveHeritage(state, Math.min(10, member.realm + 1)).speed), loyaltyGrowthSpeed(state))
     state.disciples.members.push(member)
   }
   if (arrived > 0) {
@@ -341,7 +593,9 @@ export function recruitDisciple(state, derived, tierId) {
     payCost(state, preview.cost)
     state.invitations = Math.max(0, (state.invitations ?? 3) - 1)
     const realm = rollRecruitRealm(state.disciples, preview.tier, state.realm, daoLevel(state, 'recruitment'))
-    const member = newDisciple(state.disciples, null, { realm, quality: preview.tier, includeHunting: isModuleEnabled(state, 'hunting') })
+    const insight = daoLevel(state, 'insightRecruit'), grace = daoLevel(state, 'rootGrace')
+    const quality = { tierWeights: recruitTalentWeights(preview.tier, insight), countWeights: preview.tier.countWeights }
+    const member = newDisciple(state.disciples, null, { realm, quality, includeHunting: isModuleEnabled(state, 'hunting'), rootWeights: recruitRootWeights(grace) })
     state.disciples.members.push(member)
     autoAssignTalentJobs(state)
     recountDisciples(state.disciples)
@@ -365,7 +619,7 @@ export function discipleAidPreview(state, member) {
   const meta = DISCIPLE_AIDS[target]
   // 材料是金额：数据表里是 Number，预览与实付共用同一份 Decimal 报价。
   const cost = meta
-    ? Object.fromEntries(Object.entries(meta.cost).map(([res, amount]) => [res, money(amount).times(1 - 0.02 * daoLevel(state, 'personalAidThrift'))]))
+    ? Object.fromEntries(Object.entries(meta.cost).map(([res, amount]) => [res, money(amount).times(1 - 0.05 * daoLevel(state, 'personalAidThrift'))]))
     : {}
   return { target, cost, bonus: meta?.bonus || 0, pending: (member.aidBonus || 0) > 0,
     available: !!meta, affordable: meta ? canAfford(state, cost) : false }

@@ -21,6 +21,7 @@ export const MONEY_PATHS = [
   ['craftProgress', '*'],
   ['craftTargets', '*'],
   ['settings', 'craftReserves', '*'],
+  ['settings', 'discipleReserves', '*'],
   ['stats', 'totalQi'],
   ['stats', 'totalInsight'],
   ['stats', 'totalFaith'],

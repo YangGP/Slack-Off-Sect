@@ -124,12 +124,19 @@ function createTickRunner(state, derived, seconds, opts) {
   }
 }
 
+function advanceGrowthWithReport(state, derived, seconds, stats) {
+  const growth = advanceDiscipleGrowth(state, derived, seconds)
+  if (stats?.automation) {
+    for (const key of Object.keys(stats.automation)) stats.automation[key] += growth[key] || 0
+  }
+}
+
 export function tickStep(state, derived, dt, opts, reuseEconomy = false) {
   const { offline = false, events = true } = opts
   const cap = dt > CONFIG.MAX_STEP_SECONDS ? CONFIG.MAX_STEP_SECONDS : dt
   const assignmentsChanged = autoAssignTalentJobs(state)
   if (!reuseEconomy || assignmentsChanged || !canReuseEconomy(state, derived, cap)) recompute(state, derived, cap)
-  advanceDiscipleGrowth(state, derived, cap)
+  advanceGrowthWithReport(state, derived, cap, opts.stats)
   if (settleExpiredThreat(state, derived)) recompute(state, derived, cap)
   if (derived.worldPlan?.rows.length && derived.worldPlan.seconds !== cap) recompute(state, derived, cap)
   beginWorldSegment(state, derived, cap)
@@ -322,13 +329,14 @@ export function simulateOffline(state, derived, seconds, opts = {}) {
   const before = { ...state.resources }
   const disciplesBefore = state.disciples.total
   const offline = { ...opts, offline: true, events: false }
+  const stats = { automation: { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 } }
   if (isLongOffline(cap)) {
     const runner = createOfflineSegmentRunner(state, derived, cap, offline)
     runner.runBatch()
     return offlineSummary(state, before, disciplesBefore, cap, runner.stats)
   }
-  advanceTicks(state, derived, cap, offline)
-  return offlineSummary(state, before, disciplesBefore, cap)
+  advanceTicks(state, derived, cap, { ...offline, stats })
+  return offlineSummary(state, before, disciplesBefore, cap, stats)
 }
 
 function offlineSummary(state, before, disciplesBefore, cap, stats = null) {
@@ -338,11 +346,12 @@ function offlineSummary(state, before, disciplesBefore, cap, stats = null) {
     if (diff.gt(0.01)) gains[r.id] = diff
   }
   const summary = { seconds: cap, gains, disciples: state.disciples.total - disciplesBefore }
+  if (stats?.automation && Object.values(stats.automation).some(value => value > 0)) summary.automation = { ...stats.automation }
   // 自动化关闭、缺料或受上限限制时，汇总仍修满待突破的人选。
   const readyToBreak = state.disciples.members.filter(member => discipleBreakthroughPreview(state, member).ready).length
   if (readyToBreak > 0) summary.readyToBreak = readyToBreak
   // 有界近似额外报告实际工作量，便于基准与回归断言「计算量没有换到内部循环」。
-  if (stats) {
+  if (stats?.approximate) {
     summary.approximate = true
     summary.segments = stats.segments
     summary.baseSegments = stats.baseSegments
@@ -378,7 +387,10 @@ export async function simulateOfflineAsync(state, derived, seconds, opts = {}) {
   throwIfSimulationCancelled(opts)
   const offline = { ...opts, offline: true, events: false }
   // 批次只决定让出主线程的时机，不改变段边界与运算顺序：同一输入下同步与异步结果一致。
-  const runner = isLongOffline(cap)
+  const long = isLongOffline(cap)
+  const stats = { automation: { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 } }
+  if (!long) offline.stats = stats
+  const runner = long
     ? createOfflineSegmentRunner(state, derived, cap, offline)
     : createTickRunner(state, derived, cap, offline)
   while (!runner.done) {
@@ -390,7 +402,7 @@ export async function simulateOfflineAsync(state, derived, seconds, opts = {}) {
     if (!runner.done) await yieldControl()
     throwIfSimulationCancelled(opts)
   }
-  return offlineSummary(state, before, disciplesBefore, cap, runner.stats)
+  return offlineSummary(state, before, disciplesBefore, cap, long ? runner.stats : stats)
 }
 
 /**
@@ -409,6 +421,8 @@ export function createOfflineSegmentRunner(state, derived, seconds, opts = {}) {
   const endAt = startAt + seconds * 1000
   const plan = offlineSegments(state, seconds, startAt)
   const stats = {
+    approximate: true,
+    automation: { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 },
     baseSegments: offlineSegmentCount(seconds),
     segments: plan.length,
     industryRounds: 0,
@@ -475,7 +489,7 @@ function approximateSegment(state, derived, segment, opts) {
     const huntInjuries = state.hunting?.settings.autoRepeat
       ? new Map(state.disciples.members.filter(member => member.injury > 0).map(member => [member.id, member.injury])) : null
     // 3) 按修满和调息边界推进培养；已开启自动突破遵守同一支付限制。
-    advanceDiscipleGrowth(state, derived, dt)
+    advanceGrowthWithReport(state, derived, dt, stats)
     if (settleExpiredThreat(state, derived)) recompute(state, derived, dt)
     if (derived.worldPlan?.rows.length && derived.worldPlan.seconds !== dt) recompute(state, derived, dt)
     beginWorldSegment(state, derived, dt)

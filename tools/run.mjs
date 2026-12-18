@@ -1,5 +1,6 @@
 /** 统一 SSR 工具构建与参数转发；每次使用独立进程，隔离临时数据修改。 */
 import { build } from 'vite'
+import vue from '@vitejs/plugin-vue'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -18,6 +19,7 @@ export const commands = {
   'diagnostics-check': '.smoke-diagnostics', 'recording-check': '.smoke-recording',
   'resource-report': '.smoke-resource-report',
   'balance-telemetry': '.smoke-balance-track',
+  'pacing-probe': '.smoke-pacing-probe',
 }
 
 const [name, ...args] = process.argv.slice(2)
@@ -26,7 +28,12 @@ else {
   if (!Object.hasOwn(commands, name)) throw new Error(`未知工具：${name || '(未指定)'}；使用 --list 查看列表`)
   const root = fileURLToPath(new URL('../', import.meta.url))
   // 报告和基准结果与构建产物同目录，重跑时保留既有测量，统一由 clean 清理。
-  await build({ root, build: { ssr: resolve(root, 'tools', `${name}.mjs`), outDir: commands[name], emptyOutDir: false } })
+  // 直接传入与 vite.config.js 等价的配置，避免 Vite 打包配置文件时派生受管子进程（Windows 下可能 EPERM）。
+  await build({
+    root, configFile: false, logLevel: 'warn', plugins: [vue()],
+    resolve: { alias: { '@': resolve(root, 'src') } },
+    build: { ssr: resolve(root, 'tools', `${name}.mjs`), outDir: commands[name], emptyOutDir: false },
+  })
   const result = spawnSync(process.execPath, [resolve(root, commands[name], `${name}.js`), ...args], {
     cwd: root, stdio: 'inherit', timeout: ['recording-check', 'diagnostics-check'].includes(name) || name === 'smoke' && args.length === 0 ? 5000 : undefined })
   if (result.error) throw result.error

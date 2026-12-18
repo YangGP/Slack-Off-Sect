@@ -14,7 +14,7 @@ function enter() {
 }
 function resolve(reset) {
   const karma = fmtAmount(view.reincarnateGain.value)
-  if (window.confirm(reset ? `重置本世，按当前在宗人数结算 ${karma} 点仙缘，不新增道果；培养和本世准备清空。发起集体渡劫即使失败也结 25% 道果与全额仙缘，通常优于重置。继续？` : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仍结 25% 道果，按当前在宗人数获得 ${karma} 点仙缘；已投入的护道材料不退还。开始？`)) actions.samsara('resolveChallenge', reset)
+  if (window.confirm(reset ? `重置本世，按当前在宗人数结算 ${karma} 点仙缘，不新增道果；培养和本世准备清空。发起集体渡劫即使失败也结合计道果（含基础 1 颗）的 25% 与全额仙缘，通常优于重置。继续？` : `集体渡劫成功率${fmtPercent(quote.value.chance)}。失败将轮回，仍结合计道果（含基础 1 颗）的 25%，按当前在宗人数获得 ${karma} 点仙缘；已投入的护道材料不退还。开始？`)) actions.samsara('resolveChallenge', reset)
 }
 </script>
 <template>

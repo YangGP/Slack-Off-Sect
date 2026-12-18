@@ -57,7 +57,7 @@
 
 ## 住宅、人口与仙缘
 
-`balance` 与 `balance:track` 共用 `housing-karma-v1` 推进策略。轻量观察使用 `[小时=4] [初始仙缘=0] [种子=12345] [industry]`，支持 1 秒至 168 游戏小时，默认单次计算限时 600 秒。默认观察到时限或渡劫，不会自动飞升。`industry` 指定破境必成。初始仙缘支持小数，仅用于对照。完整测定的第二个位置参数是种子，不能指定初始余额。
+`balance` 与 `balance:track` 共用 `housing-karma-v2` 推进策略。轻量观察使用 `[小时=4] [初始仙缘=0] [种子=12345] [industry]`，支持 1 秒至 168 游戏小时，默认单次计算限时 600 秒。默认观察到时限或渡劫，不会自动飞升。`industry` 指定破境必成。初始仙缘支持小数，仅用于对照。完整测定的第二个位置参数是种子，不能指定初始余额。
 
 ```powershell
 npm run smoke -- --group=populationPacing
@@ -106,7 +106,7 @@ npm run balance -- 24 0 12345 --mode=reincarnate --reincarnate-population=71
 
 ## 参照策略与统计边界
 
-`housing-karma-v1` 延续旧策略 `p1-reincarnation-v13` 的元婴回投、大乘仙灵力扩产比较和阶段项目建材补料，投资记录在 `decisionSummary.particleInvestments` 与 `immortalInvestments`。元婴以少量秘银互市启动凝晶，再建设本地产线；信符、工位及岗位均使用真实预算，不增加业务破境门槛。
+`housing-karma-v2` 延续旧策略 `p1-reincarnation-v13` 的元婴回投、大乘仙灵力扩产比较和阶段项目建材补料，投资记录在 `decisionSummary.particleInvestments` 与 `immortalInvestments`。元婴以少量秘银互市启动凝晶，再建设本地产线；信符、工位及岗位均使用真实预算，不增加业务破境门槛。
 
 稳定加工品以近期库存目标和定额保留调度，显式0表示主动不限量；百分比保留只用于有限容量。报告中无上限 `capacity` 写 JSON null，并由 `unlimitedCapacity` 标识，不能按0解释。可达性只检查有限前置容量，不求无限扩仓的不动点。
 

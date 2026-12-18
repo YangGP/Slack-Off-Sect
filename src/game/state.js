@@ -48,7 +48,8 @@ export function createInitialState(now = Date.now()) {
     peak: {},
 
     disciples: { total: 0, jobs, members: [], nextId: 1, rootSeed: now >>> 0,
-      talentSeed: (now ^ 0x6d2b79f5) >>> 0, recruitSeed: (now ^ 0x1b873593) >>> 0, talentVersion: 2, cultivationVersion: 1, peak: 0 },
+      talentSeed: (now ^ 0x6d2b79f5) >>> 0, recruitSeed: (now ^ 0x1b873593) >>> 0, talentVersion: 2, cultivationVersion: 1, peak: 0, autoClock: 0,
+      heritage: { counts: Array(11).fill(0) }, growthMigration: 1 },
     samsara: createSamsara(),
     worlds: createWorlds(),
     challenge: createChallenge(),
@@ -162,6 +163,22 @@ export function createInitialState(now = Date.now()) {
       autoBreakthroughCap: 'sect',
       // 适用人选：'focus' 仅重点名单（默认）／'all' 全部弟子
       autoBreakthroughScope: 'focus',
+      // E.3 培养方针：natural 自然修行／focus 重点培养（默认，沿用旧自动突破优先重点）／
+      // universal 普遍培养／laggard 后进扶持／ascension 全员飞升。方针本身不打开任何自动开关。
+      disciplePolicy: 'focus',
+      // 重点弟子的方针覆盖：'inherit' 跟随全宗，其余同上。
+      disciplePolicyFocus: 'inherit',
+      // E.3 新增自动消费开关：全部默认关闭；开启还需本世/研究前置，配置方针不会打开。
+      autoDisciplePill: false,
+      autoDisciplePillItem: 'auto',
+      autoDiscipleWash: false,
+      autoDiscipleWashTarget: 'heaven',
+      // 自动护道：仅配合已开启且本次可执行的自动突破，不预扣闲置护道。
+      autoDiscipleGuard: false,
+      // 玩家设置的其他材料/丹药保留量（资源 id → 金额；缺省视为 0）。
+      discipleReserves: {},
+      // 终极准备预留人数：按 FINAL_PREPARATION_COST × 人数动态计算，默认 0。
+      finalPreparationReserveCount: 0,
       processingModes: {},
       offlineProgress: true,
       // 匿名平衡统计：关闭后立即停止发送，不补发。

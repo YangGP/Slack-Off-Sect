@@ -11,6 +11,8 @@ import { ACHIEVEMENTS } from '@/data/achievements'
 import { MODULE_MAP, isModuleEnabled } from '@/data/modules'
 import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '@/data/realms'
+import { CULTIVATION_ITEMS } from '@/data/disciples'
+import { MARROW_PATH } from '@/data/discipleProgression'
 import { createInitialState, resetForAscension, resetForReincarnation } from './state'
 import * as E from './engine'
 import { atLeast } from './numbers'
@@ -217,6 +219,7 @@ function applyOfflineProgress() {
       gains,
       disciples: result.disciples || 0,
       readyToBreak: result.readyToBreak || 0,
+      automation: result.automation || null,
     }
     if (gains.length) {
       state.stats.offlineGains = moneySum(gains.map(gain => gain.amount), state.stats.offlineGains)
@@ -510,6 +513,16 @@ export const actions = {
       afterAction(`${result.applied} 名弟子服用${RESOURCE_MAP[resource].name} ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
       saveNow()
     } else toast(result.reason, 'bad')
+    return result
+  },
+  /** 自动选丹手动批量：需《循序渐进》，与预览共用分配计划。 */
+  feedDisciplesAuto(ids) {
+    if (!Array.isArray(ids) || !ids.length) return false
+    const result = E.feedDisciplesAuto(state, derived, ids)
+    if (result.applied) {
+      afterAction(`${result.applied} 名弟子自动服丹 ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.retained > 0 ? `，留存药力 ${fmtAmount(result.retained)}` : ''}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
+      saveNow()
+    } else toast(result.reason || '无法服丹', 'bad')
     return result
   },
   setDiscipleFocus(ids, value) {
@@ -882,6 +895,7 @@ export const actions = {
   },
   samsara(name, ...args) {
     const allowed = { buyDaoPerk: E.buyDaoPerk, openDaoShop: E.openDaoShop, cultivateLoyalty: E.cultivateLoyalty,
+      buyHeritageBook: E.buyHeritageBook, washMarrow: E.washMarrow,
       useCultivationItem: E.useCultivationItem, buildWorld: E.buildWorld, stationDisciple: E.stationDisciple,
       buildWorldFacility: E.buildWorldFacility, configureWorldFacility: E.configureWorldFacility,
       finalPreparation: E.finalPreparation, beginChallenge: E.beginChallenge, prepareChallenge: E.prepareChallenge, resolveChallenge: E.resolveChallenge }
@@ -895,6 +909,23 @@ export const actions = {
       analytics.beginRun('reincarnation', { debug: ui.debug === true })
       toast(`已开启新一世${rebuildHint()}`)
     }
+    E.recompute(state, derived)
+    saveNow()
+    return result
+  },
+  /** 永久传承典籍：只接受有效境界且只有在可购买时扣道果。 */
+  buyHeritageBook(realm) {
+    const info = E.bookPurchaseInfo(state, realm)
+    if (!info.unlocked || info.maxed || !money(state.dao).gte(info.cost)) return false
+    if (!E.buyHeritageBook(state, derived, realm)) return false
+    E.recompute(state, derived)
+    saveNow()
+    return true
+  },
+  /** 洗髓：以前端预览的 total 为报价，计划变化时不扣款并返回 'changed'。 */
+  washMarrow(ids, targetRoot, keep, quote) {
+    const result = E.washMarrow(state, derived, ids, targetRoot, keep, quote)
+    if (!result.applied) return result.changed ? 'changed' : 'invalid'
     E.recompute(state, derived)
     saveNow()
     return result
@@ -961,7 +992,7 @@ export const actions = {
   },
   setSetting(key, value) {
     if (key === 'autoTalentJobs') {
-      if (!derived.autoTalentJobsUnlocked || typeof value !== 'boolean') return false
+      if (typeof value !== 'boolean' || (value && !derived.autoTalentJobsUnlocked)) return false
       state.settings.autoTalentJobs = value
       if (value) E.autoAssignTalentJobs(state)
       E.recompute(state, derived)
@@ -969,10 +1000,11 @@ export const actions = {
       return true
     }
     if (key === 'autoBreakthrough' || key === 'autoBreakthroughCap' || key === 'autoBreakthroughScope') {
-      // 自动突破（需《因材施教》）：纯开关与口径，在线 tick 在下一步自行拾取，不需立即重算经济。
-      if (!derived.autoDiscipleBreakthroughUnlocked) return false
+      // 人选和止步也供自动服丹/洗髓共用，可独立修改；只有“开启突破”需要《因材施教》。
+      // 已开启的开关跨世暂未解锁时仍须允许关闭，避免条件恢复后意外消费。
       if (key === 'autoBreakthrough') {
         if (typeof value !== 'boolean') return false
+        if (value && !derived.autoDiscipleBreakthroughUnlocked) return false
         state.settings.autoBreakthrough = value
       } else if (key === 'autoBreakthroughCap') {
         state.settings.autoBreakthroughCap = value === 'sect' ||
@@ -993,6 +1025,68 @@ export const actions = {
       } else {
         state.settings.sectBreakthroughReserve = value === true
       }
+      saveNow()
+      return true
+    }
+    if (key === 'disciplePolicy' || key === 'disciplePolicyFocus') {
+      const policies = E.DISCIPLE_POLICIES
+      if (key === 'disciplePolicyFocus') {
+        if (value !== 'inherit' && !policies.includes(value)) return false
+      } else if (!policies.includes(value)) return false
+      state.settings[key] = value
+      saveNow()
+      return true
+    }
+    if (key === 'autoDiscipleWash' || key === 'autoDiscipleWashTarget') {
+      if (key === 'autoDiscipleWash') {
+        if (typeof value !== 'boolean') return false
+        if (value && !(state.worlds?.marrow?.level > 0)) return false
+        state.settings.autoDiscipleWash = value
+      } else {
+        if (!MARROW_PATH.includes(value)) return false
+        state.settings.autoDiscipleWashTarget = value
+      }
+      saveNow()
+      return true
+    }
+    if (key === 'autoDisciplePill' || key === 'autoDisciplePillItem' || key === 'autoDiscipleGuard') {
+      if (key === 'autoDiscipleGuard') {
+        if (typeof value !== 'boolean') return false
+        if (value && !derived.autoDiscipleBreakthroughUnlocked) return false
+        state.settings.autoDiscipleGuard = value
+        saveNow()
+        return true
+      }
+      if (key === 'autoDisciplePillItem') {
+        if (value !== 'auto' && !CULTIVATION_ITEMS.some(item => item.id === value)) return false
+        if (value === 'auto' && E.daoLevel(state, 'gradualPills') <= 0) return false
+        state.settings.autoDisciplePillItem = value
+        saveNow()
+        return true
+      }
+      if (typeof value !== 'boolean') return false
+      if (value) {
+        if (!derived.discipleTrainingUnlocked || E.daoLevel(state, 'pillHall') <= 0) return false
+        if ((state.settings.autoDisciplePillItem || 'auto') === 'auto' && E.daoLevel(state, 'gradualPills') <= 0) return false
+      }
+      state.settings.autoDisciplePill = value
+      saveNow()
+      return true
+    }
+    if (key === 'discipleReserves') {
+      const next = {}
+      for (const [res, amount] of Object.entries(value || {})) {
+        if (!Object.hasOwn(RESOURCE_MAP, res)) continue
+        next[res] = moneyNonNegative(amount)
+      }
+      state.settings.discipleReserves = next
+      saveNow()
+      return true
+    }
+    if (key === 'finalPreparationReserveCount') {
+      const count = Number(value)
+      if (!Number.isFinite(count)) return false
+      state.settings.finalPreparationReserveCount = Math.max(0, Math.min(100000, Math.floor(count)))
       saveNow()
       return true
     }
