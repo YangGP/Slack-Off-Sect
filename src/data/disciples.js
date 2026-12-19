@@ -1,8 +1,8 @@
-import { REALMS, BREAKTHROUGH, realmProductionBase } from './realms'
-import { JOBS } from './jobs'
-import { CALENDAR, DAYS_PER_YEAR } from './calendar'
-import { birthTalents, talentRandom, normalizeTalents, talentBonus, TALENT_TIERS } from './talents'
-import { CONFIG } from './config'
+import { REALMS, BREAKTHROUGH, realmProductionBase } from './realms.js'
+import { JOBS } from './jobs.js'
+import { CALENDAR, DAYS_PER_YEAR } from './calendar.js'
+import { birthTalents, talentRandom, normalizeTalents, talentBonus, TALENT_TIERS } from './talents.js'
+import { CONFIG } from './config.js'
 import { ZERO, money, moneyNonNegative } from '../game/decimal.js'
 import { SAMSARA, LEGACY_GROWTH_HOURS, contributionBase, effectiveContribution, clampUnit } from './discipleProgression.js'
 

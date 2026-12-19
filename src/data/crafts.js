@@ -168,7 +168,7 @@ const CORE_CRAFTS = [
     primary: ['plank', 'ore'],
     cost: { plank: 10, ore: 100, qi: 300 },
     time: 4,
-    desc: '木板搭骨、玄铁固结，刻入导灵纹与固形纹，再注入灵气成阵基。基础口径为木板 10、玄铁 100、灵气 300，实际用料与产出按加成结算；用于讲经堂、静心池与护山大阵。',
+    desc: '木板搭骨、玄铁固结，刻入导灵纹与固形纹，再注入灵气成阵基。基础用料为木板 10、玄铁 100、灵气 300，实际用料与产出按加成结算。可用于建造讲经堂、研习《静心诀》和布置护山大阵。',
     needs: { realm: 4, upgrades: ['arrayAssembly'], building: { id: 'talismanHall', count: 1 } },
   },
   {

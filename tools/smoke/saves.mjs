@@ -46,15 +46,20 @@ export function saveSerialization({ ok, close, section }) {
   }
   {
     const state = createInitialState()
-    state.buildings = { communalHall: { count: 2 }, quietGarden: { count: 2, on: false }, livingCourt: { count: 1 } }
-    state.rebuild.buildings = { communalHall: 10, quietGarden: 10, livingCourt: 1 }
-    state.stats.buildingsBuilt = 5
+    state.buildings = { communalHall: { count: 2 }, quietGarden: { count: 2, on: false }, meditationPool: { count: 2 }, livingCourt: { count: 1 } }
+    state.upgrades.calmMind = true
+    state.rebuild.buildings = { communalHall: 10, quietGarden: 10, meditationPool: 10, livingCourt: 1 }
+    state.rebuildSlot = { buildings: { meditationPool: 3, cleansingBath: 2 } }
+    state.stats.buildingsBuilt = 7
     state.resources.wood = E.money(200)
     const migrated = parseImport(exportSave(state))
-    ok('旧档删除膳养堂与清幽园林，清除重建目标并同步计数', !migrated.buildings.communalHall &&
-      !migrated.buildings.quietGarden && !migrated.rebuild.buildings.communalHall &&
-      !migrated.rebuild.buildings.quietGarden && migrated.rebuild.buildings.livingCourt === 1 && migrated.stats.buildingsBuilt === 1)
-    const expected = { wood: '617.6', cutStone: '139.2', herb: '232', ironMortar: '14.28', plank: '19.04', immortalHerb: '23.8' }
+    ok('旧宜居建筑及重建目标移除，保留其他目标并同步计数',
+      ['communalHall', 'quietGarden', 'meditationPool'].every(id => !migrated.buildings[id] && !migrated.rebuild.buildings[id]) &&
+      migrated.rebuild.buildings.livingCourt === 1 && migrated.stats.buildingsBuilt === 1)
+    ok('旧档保留静心诀，备用重建方案只移除静心池', migrated.upgrades.calmMind &&
+      !migrated.rebuildSlot.buildings.meditationPool && migrated.rebuildSlot.buildings.cleansingBath === 2)
+    const expected = { wood: '617.6', cutStone: '139.2', herb: '1382', ironMortar: '14.28', plank: '19.04',
+      immortalHerb: '46.8', spiritMortar: '13.8', arrayBase: '4.6' }
     ok('旧宜居建筑按原累计参考造价退款，超仓材料和小数保留', Object.entries(expected)
       .every(([id, amount]) => migrated.resources[id].eq(amount) && migrated.peak[id].eq(amount) && migrated.seen[id]))
     const reloaded = parseImport(exportSave(migrated))

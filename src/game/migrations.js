@@ -276,6 +276,7 @@ const REFUND_ITERATION_CAP = 4096
 const RETIRED_LIVING_BUILDINGS = [
   { id: 'communalHall', name: '膳养堂', ratio: '1.32', cost: { wood: 180, cutStone: 60, herb: 100 } },
   { id: 'quietGarden', name: '清幽园林', ratio: '1.38', cost: { ironMortar: 6, plank: 8, immortalHerb: 10 } },
+  { id: 'meditationPool', name: '静心池', ratio: '1.3', cost: { spiritMortar: 6, herb: 500, immortalHerb: 10, arrayBase: 2 } },
 ]
 
 function retireLivingBuildings(state) {

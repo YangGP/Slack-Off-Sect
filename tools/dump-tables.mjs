@@ -80,6 +80,7 @@ const effects = (e) => {
   if (e.maxDisciples) out.push(`弟子 +${e.maxDisciples}`)
   if (e.habitability) out.push(`宜居度 +${e.habitability}`)
   if (e.habitabilityPerHousing) out.push(`每个已入住名额宜居度 +${e.habitabilityPerHousing}（不超过居所容量）`)
+  if (e.habitabilityPerBath) out.push(`每座净身灵池宜居度 +${e.habitabilityPerBath}`)
   if (e.consumeRatio) out.push(`消耗 −${pct(e.consumeRatio)}`)
   if (e.craftBonus) out.push(`制作 +${pct(e.craftBonus)}`)
   if (e.craftBonusByResource) for (const [id, value] of Object.entries(e.craftBonusByResource)) out.push(`${res(id)}制作 +${pct(value)}`)

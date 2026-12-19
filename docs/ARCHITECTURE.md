@@ -13,7 +13,7 @@
 | UI 框架 | 无第三方 UI 库，手写 CSS（`src/styles/main.css`），组件自带 scoped 样式 |
 | 数值层 | `decimal.js` 自定义 40 位精度实例，统一封装在 `src/game/decimal.js` |
 | 工程检查 | 自研 Node 脚本（`tools/*.mjs`）：smoke、DOM、审计、平衡模拟，无 Vitest/Jest |
-| 当前版本 | v0.428（`package.json`、`src/data/changelog.js`） |
+| 当前版本 | v0.429（`package.json`、`src/data/changelog.js`） |
 | 发布 | GitHub Pages，`main` 为正式版，`dev1` 为 `/dev/` 预览版（存档键前缀隔离） |
 
 ### 目录结构树（`src/`）
@@ -137,7 +137,7 @@ setInterval(100ms)
 | **境界与突破** | `src/data/realms.js`<br>`src/game/systems/progression.js`<br>`src/game/systems/faith.js`<br>`src/components/RealmPanel.vue`<br>`src/App.vue` | **realms.js**：11 境界、破境费用、护道材料、渡劫规则<br>**progression.js**：`breakthroughPreview/breakthrough` 预览与结算（成功率/身死/退境/保境）<br>faith.js：愿力护道减免 | 宗门境界决定全局产出倍率、弟子上限、突破门槛；突破失败可能触发身死重开；顶栏实时展示下一境材料与风险 |
 | **转世 / 飞升 / 轮回重置** | `src/data/realms.js`<br>`src/game/systems/progression.js`<br>`src/game/state.js`<br>`src/game/systems/samsara.js`<br>`src/components/RealmPanel.vue`<br>`src/components/MemorialPanel.vue` | **state.js `resetForRebirth`**：清空本世资源/弟子/建筑/研究与本世传承人数，保留成就/统计/仙缘/道果、永久典籍 `samsara.books` 与 `samsara.heritage`<br>**progression.js**：`settleKarma` 仙缘公式、飞升/转世门槛<br>samsara.js：`daoContributions/daoReward`（`1+0.20√T`，清册前结算）、挑战失败按25%、重建与集体飞升 | 转世（化神期）与飞升（渡劫期）共用重置；普通飞升全额结算道果，挑战失败 25%，手动重置/转世/身死 0；仙缘/道果写入永久货币；重置后重建宗门（可选保留重建清单） |
 | **香火 / 愿力 / 道心** | `src/data/faith.js`<br>`src/game/systems/faith.js`<br>`src/components/FaithPanel.vue` | **faith.js**：仪轨、道心修持、香火研究表、D7 代际标识<br>**systems/faith.js**：凝愿、证心、仪轨/修持购买、愿力护道 | 香火→愿力→道心三级转换；道心永久保留并参与产出/仓储/渡劫加成；香火研究走 `UPGRADE_MAP` 的 faith 页 |
-| **仙缘商店（永久修持）** | `src/data/karmaShop.js`<br>`src/game/systems/karmaShop.js`<br>`src/game/systems/core.js`<br>`src/components/KarmaPanel.vue` | **karmaShop.js**：22 项永久特权、价格增长、跨世归一化<br>**systems/karmaShop.js**：报价与购买、全额燃缘、起手遗物、`rebirthCount` 门槛 | 花掉的仙缘不再计入产出乘区；特权效果进入经济/弟子/突破系统；跨轮回保留 |
+| **仙缘商店（永久修持）** | `src/data/karmaShop.js`<br>`src/game/systems/karmaShop.js`<br>`src/game/systems/core.js`<br>`src/components/KarmaPanel.vue` | **karmaShop.js**：22 项永久特权、价格增长、跨世归一化<br>**systems/karmaShop.js**：报价与购买、全额燃缘、起手遗物、`rebirthCount` 门槛 | permanentMultipliers 读取既有 karmaProgression.totalSpent，前50点与余额合计提供基础产出，仓储与道树只计余额；特权效果进入经济/弟子/突破系统；跨轮回保留 |
 | **道果 / 小界 / 集体飞升** | `src/data/samsara.js`<br>`src/data/discipleProgression.js`<br>`src/data/worldFacilities.js`<br>`src/game/systems/samsara.js`<br>`src/game/systems/worldRules.js`<br>`src/components/WorldPanel.vue`<br>`src/components/ChallengePanel.vue`<br>`src/components/KarmaPanel.vue` | **samsara.js**：31 项道果修持（含道树十重）＋十篇永久典籍（`HERITAGE_BOOKS`）、3 个小世界、终极准备与全员挑战、永久历史 `heritage` 归一<br>systems/samsara.js：道果贡献/奖励、`buyHeritageBook`、旧权益退款迁移（洗髓与服丹共用计划在 systems/discipleCultivation.js）<br>**worldRules.js**：小界驻守产出预算、设施分流、段内结算；worldFacilities.js：6 座小界设施 + 6 项技艺 | 道果无余额产出增益，改按在册弟子成长进度与同心贡献结算；典籍取本世实际档与永久典籍档较高值；小界消耗灵能/天砖产出仙材；驻守弟子占用人口；集体飞升挑战成功/失败触发全世重置 |
 | **历法与季节** | `src/data/calendar.js`<br>`src/game/systems/simulation.js`<br>`src/game/systems/offlinePlan.js`<br>`src/components/CalendarPanel.vue` | **calendar.js**：24 节气、四季产出 ratio、`termCrossings`<br>simulation.js：`totalDays` 推进、节气切步、凝灵诀触发<br>offlinePlan.js：跨季节加权平均 | 季节倍率进入经济重算；节气边界切 Tick；离线近似不逐节气穷举 |
 | **随机事件与妖兽威胁** | `src/data/events.js`<br>`src/game/systems/events.js`<br>`src/game/eventPreview.js`<br>`src/components/EventModal.vue`<br>`src/components/BuffBar.vue` | **events.js**：34 个奇遇/天象/选择事件静态表<br>**systems/events.js**：按权重抽取、效果结算、选择类待决、妖兽威胁期限<br>eventPreview.js：选项收益/费用预览 | 事件奖励受仓容与仓储份额限制；选择类写入 `state.pendingChoice`；Buff 写入 `state.buffs` 并参与经济；在线 tick 到期触发，离线不新增随机事件 |

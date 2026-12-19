@@ -113,7 +113,7 @@ function sanitizeStats(value) {
   return out
 }
 
-/** 自动间隔：非法值回默认 60；允许范围 30～3600 秒的整数。 */
+/** 自动间隔按整秒取值，超出范围时夹到边界，非法值回默认。 */
 function normalizeAutoInterval(value) {
   return Number.isFinite(value)
     ? Math.max(HUNT.AUTO_INTERVAL_MIN, Math.min(HUNT.AUTO_INTERVAL_MAX, Math.floor(value)))

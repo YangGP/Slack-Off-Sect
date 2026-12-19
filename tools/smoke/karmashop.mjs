@@ -47,6 +47,20 @@ export function karmaShop({ ok, section }) {
     ok('满级拒绝购买且不扣款', !E.buyKarmaPerk(s, 'foundationEcho') && s.karma.eq(500))
   }
 
+  {
+    const { state: s, derived: d } = newGame()
+    s.stats.bestRealm = 6
+    s.karma = s.resources.karma = E.money(48)
+    E.recompute(s, d)
+    const before = d.karmaMult
+    ok('首转购入宿慧与百工传承', E.buyKarmaPerk(s, 'pastLifeWisdom') && E.buyKarmaPerk(s, 'artisanLegacy'))
+    E.recompute(s, d)
+    ok('首笔投入保留产出，不保留仓储或可用余额', d.karmaMult.eq(before) &&
+      d.karmaStorageMult.eq(1) && s.karma.isZero() && s.resources.karma.isZero() && s.karmaProgression.totalSpent.eq(48))
+    const after = E.permanentMultipliers(s, E.money(150), E.ZERO, 0, 0, E.money(60))
+    ok('累计最多计入50点，和余额共用产出软上限', after.karmaMult.eq('2.75') && after.karmaStorageMult.eq('1.075'))
+  }
+
   section('效果接入：离线上限、仓储与建筑折扣')
   {
     const { state: s, derived: d } = newGame()
@@ -148,7 +162,7 @@ export function karmaShop({ ok, section }) {
     ok('全额燃缘一次，双写清零且不重复计投入', E.burnKarma(s) && !E.burnKarma(s) && s.karma.isZero() &&
       s.resources.karma.isZero() && s.burnedKarma.eq('110.5') && s.karmaProgression.totalSpent.eq(180))
     E.recompute(s, d)
-    ok('燃缘预览与结算一致', d.karmaMult.eq('1.221') && d.karmaMult.eq(after.karmaMult) &&
+    ok('燃缘预览与结算一致，累计修持仅保留前50点', d.karmaMult.eq(E.money('1.5').times('1.221')) && d.karmaMult.eq(after.karmaMult) &&
       d.karmaStorageMult.eq('1.01105') && d.karmaStorageMult.eq(after.karmaStorageMult))
     s.samsara.shopOpen = true
     s.dao = s.resources.dao = E.money(10)
@@ -161,7 +175,7 @@ export function karmaShop({ ok, section }) {
     ok('燃缘按金额持久化，结构冲突恢复时保留', saved.burnedKarma === '110.5' &&
       restoreSave({ ...saved, rebuild: [] }).burnedKarma.eq('110.5'))
     E.recompute(restored, d)
-    ok('道树只放大余额，行囊不重复发放', d.karmaMult.eq(E.money('2.05').times('1.221')) &&
+    ok('道树只放大余额，行囊不重复发放', d.karmaMult.eq(E.money('2.55').times('1.221')) &&
       restored.resources.wood.eq(60) && restored.resources.stone.eq(40))
     ok('重建自启只继承祭炼目标', restored.rebuild.active && restored.rebuild.treasures.spiritBanner === 2 && !restored.treasureLevels.spiritBanner)
     restored.upgrades.spiritBanner = true

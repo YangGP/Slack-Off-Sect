@@ -145,7 +145,7 @@ export function automaticHuntRegression({ ok, close }) {
   E.setHuntAutoInterval(state, -1)
   const low = state.hunting.settings.autoIntervalSeconds
   E.setHuntAutoInterval(state, Infinity)
-  ok('非法间隔回默认，低值夹至30秒', low === 30 && state.hunting.settings.autoIntervalSeconds === 60)
+  ok('非法间隔回默认，低值夹至10秒', low === 10 && state.hunting.settings.autoIntervalSeconds === 60)
   E.advanceHunt(state, derived, 10)
   E.setHuntAutoRepeat(state, false)
   ok('关闭自动清零进度', state.hunting.settings.elapsedSeconds === 0)
@@ -153,6 +153,7 @@ export function automaticHuntRegression({ ok, close }) {
   const bulk = setup()
   bulk.state.resources.warrant = E.money(250)
   E.setHuntAutoRepeat(bulk.state, true)
+  E.setHuntAutoInterval(bulk.state, 10)
   const rows = E.huntEvaluation(bulk.state, bulk.derived, 'foothills', E.resolveHuntTeam(bulk.state, bulk.derived, 'foothills'))
   const estimate = E.huntBatchGainEstimate(E.huntField('foothills'), rows, bulk.derived, 2)
   E.advanceOfflineHunt(bulk.state, bulk.derived, 605)
@@ -162,10 +163,27 @@ export function automaticHuntRegression({ ok, close }) {
   ok('离线收益不超规则上界，小数余量跨次保留', Object.entries(estimate.maximum).every(([res, max]) =>
     E.money(bulk.state.resources[res]).plus(bulk.state.hunting.yieldRemainders[res] || E.ZERO).lte(max)))
   bulk.state.resources.warrant = E.money(100)
-  E.advanceOfflineHunt(bulk.state, bulk.derived, 54)
+  E.advanceOfflineHunt(bulk.state, bulk.derived, 4)
   ok('离线失败周期不会变成下次待补算次数', bulk.state.hunting.statistics.completedMissions === 2)
   E.advanceOfflineHunt(bulk.state, bulk.derived, 1)
   ok('离线下一周期正常执行', bulk.state.hunting.statistics.completedMissions === 3)
+
+  const fast = setup()
+  E.setHuntAutoRepeat(fast.state, true)
+  E.setHuntAutoInterval(fast.state, 10)
+  E.advanceHunt(fast.state, fast.derived, 9)
+  ok('10秒间隔到期前不扣符', E.moneyEq(fast.state.resources.warrant, 1000))
+  E.advanceHunt(fast.state, fast.derived, 1)
+  E.advanceHunt(fast.state, fast.derived, 5)
+  E.setHuntAutoInterval(fast.state, 15)
+  ok('短周期只执行一次，改为15秒从零计时', fast.state.hunting.statistics.completedMissions === 1 &&
+    E.moneyEq(fast.state.resources.warrant, 900) && fast.state.hunting.settings.autoIntervalSeconds === 15 &&
+    fast.state.hunting.settings.elapsedSeconds === 0)
+  E.setHuntAutoInterval(fast.state, 12)
+  E.advanceHunt(fast.state, fast.derived, 5)
+  const resumed = normalizeState(JSON.parse(JSON.stringify(fast.state)))
+  ok('自定义12秒间隔存读后保留5秒进度', resumed.hunting.settings.autoIntervalSeconds === 12 &&
+    resumed.hunting.settings.elapsedSeconds === 5)
 }
 
 export function huntingLoop(harness) {

@@ -4,9 +4,11 @@ import HoverTip from '@/components/HoverTip.vue'
 /**
  * 仙缘页：跨轮回保留的永久修持商店，仙缘计价。
  * 只做展示与动作入口；报价、门槛与扣费都在 systems/karmaShop.js。
- * 关键口径必须常驻提示：已修持花掉的仙缘不再计入产出乘区，防止被当 bug。
+ * 区分可用余额、累计投入和仍计入产出的部分。
  */
 import { computed } from 'vue'
+import { CONFIG } from '@/data/config'
+import { retainedKarma } from '@/game/engine'
 import { state, derived, actions } from '@/game/store'
 import { fmt, fmtAmount, fmtFixed, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyGte } from '@/game/decimal'
@@ -107,7 +109,8 @@ const perkRows = computed(() => KARMA_PERKS.map(meta => {
   const cost = perkCost(state, meta.id)
   const missing = karmaNeedsMet(state, meta.needs) ? [] : karmaNeedsText(state, meta.needs)
   const after = permanentMultipliers(state, balance.value.gte(cost) ? balance.value.minus(cost) : ZERO,
-    state.burnedKarma, derived.karmaRatio, money(bonuses.value.storageRatio).plus(meta.effect.storageRatio || 0))
+    state.burnedKarma, derived.karmaRatio, money(bonuses.value.storageRatio).plus(meta.effect.storageRatio || 0),
+    totalSpent.value.plus(cost))
   const freeAccess = meta.id === 'rosterUnsealed' && memorialUnlocked(state) && !level
   return {
     meta, level, cost, freeAccess,
@@ -128,7 +131,7 @@ function missingText(missing) {
   <div class="karma-panel">
     <div class="box karma-overview">
       <div class="box-head"><HoverTip label="仙途商店 · 仙缘区"><template #tip>一世苦修留下的仙缘，可化作后来者脚下的路。可在此修持跨轮回保留的永久特权；
-          <b class="karma-warn">已修持花掉的仙缘不再计入产出与仓储加成</b>。留作根基，或用于传承，都须为下一世细作打算。</template></HoverTip></div>
+          累计修持投入的前 {{ fmtAmount(CONFIG.KARMA_SPENT_PRODUCTION_CAP) }} 点仍与余额合计提供基础产出加成。</template></HoverTip></div>
       <div class="box-body">
 
         <div class="karma-balances">
@@ -142,7 +145,7 @@ function missingText(missing) {
             <b>{{ fmtAmount(state.burnedKarma) }}</b>
           </div>
           <div class="karma-balance">
-            <HoverTip label="已修持投入" description="跨轮回保留 · 不计加成" />
+            <HoverTip label="已修持投入" description="跨世累计，已花费的仙缘不能再次消费或燃烧。" />
             <b>{{ fmtAmount(totalSpent) }}</b>
 
           </div>
@@ -152,7 +155,7 @@ function missingText(missing) {
 
           </div>
         </div>
-        <p class="small karma-warn">花掉的仙缘不再提供产出与仓储加成。</p>
+        <p class="small karma-warn">已投入的仙缘中，{{ fmtAmount(retainedKarma(totalSpent)) }} / {{ fmtAmount(CONFIG.KARMA_SPENT_PRODUCTION_CAP) }} 点仍计入基础产出。投入不增加仓储，也不受道树放大。</p>
         <p class="small dim karma-note">
           当前产出 ×{{ fmt(productionMult) }}（仙缘乘区），有限仓储 ×{{ fmt(storageMult) }}；
           离线上限 +{{ bonuses.offlineHours }} 小时、建筑造价 −{{ fmtPercent(bonuses.buildingDiscount) }}、

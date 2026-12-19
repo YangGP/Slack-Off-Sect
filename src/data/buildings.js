@@ -221,7 +221,7 @@ const CORE_BUILDINGS = [
     group: 'living',
     cost: { spiritMortar: 4, spiritLiquid: 4, plank: 4 },
     priceRatio: 1.35,
-    desc: '混灵土蓄水，灵液温养池水，清洁起居也洗去疲惫。每座宜居度 +10。',
+    desc: '混灵土蓄水，灵液温养池水。习得《静心诀》后，弟子可在池中调息，进一步提升宜居度。',
     effects: { habitability: 10 },
     needs: { realm: 5, upgrades: ['waterSanitation', 'spiritMortarArt'] },
   },
@@ -334,19 +334,6 @@ const CORE_BUILDINGS = [
     // 灵机仓容分工：建筑只给定额（压低），百分比由技艺与「修真应用·仓储」研究节点提供（见 techniques.js 的叠匣术等）。
     effects: { ratio: { insight: 0.5 }, storage: { insight: 3000 } },
     needs: { upgrades: ['astrologyArt'] },
-  },
-  {
-    id: 'meditationPool',
-    name: '静心池',
-    glyph: '静',
-    group: 'cultivate',
-    cost: { spiritMortar: 6, herb: 500, immortalHerb: 10, arrayBase: 2 },
-    priceRatio: 1.3,
-    desc: '池水照心，弟子泡一泡，脾气就小了一圈。',
-    effects: { habitability: 6 },
-    // 造价含混灵土与阵基：混灵土要「混灵土工艺」（配方还需境界 5），阵基要「阵基装配」。
-    // 都列进前置（含境界），避免先露面却找不到来源。
-    needs: { realm: 5, upgrades: ['calmMind', 'spiritMortarArt', 'arrayAssembly'] },
   },
   {
     id: 'trialTower',
@@ -669,7 +656,7 @@ const CORE_BUILDING_DISPLAY_ORDER = [
   // 仓储：基础库房、金丹法藏、炼虚洞天；谷仓保留在采矿场之前。
   'warehouse', 'arcaneVault', 'grotto',
   // 修行：研读、典籍收存、讲经观星、静修历练。
-  'library', 'scriptureArchive', 'academy', 'observatory', 'meditationPool', 'trialTower',
+  'library', 'scriptureArchive', 'academy', 'observatory', 'trialTower',
   // 炼造：按露面顺序排 —— 炼丹房最先；丹鼎露面受玄铁混灵土等造价材料约束。
   'alchemyRoom', 'workshop', 'forge', 'talismanHall', 'etchTable', 'pillFurnace', 'crystalBench', 'temperFurnace', 'heavenWorkshop',
   // 香火后接猎杀模块，再进入阵道和奇观。

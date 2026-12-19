@@ -163,7 +163,8 @@ function reincarnate() {
                 <template #heading>仙缘<span class="tip-right">永久加成</span></template>
                 <template #tip>
                   <div class="tip-desc">转世与飞升时，从第 {{ firstKarmaPopulation }} 名在宗弟子起，每人贡献 1 点基础仙缘。空房和历史人数峰值不计入。</div>
-                  <div class="tip-section">余额加成 · 道树与燃缘另计</div>
+                  <div class="tip-section">仙缘加成 · 道树与燃缘另计</div>
+                  <div class="tip-desc">余额与累计修持投入的前 {{ fmtAmount(CONFIG.KARMA_SPENT_PRODUCTION_CAP) }} 点合计提供基础产出加成。仓储只计余额。</div>
                   <div class="tip-row">
                     <span class="k">每点</span><span class="v good">全局产出 +{{ fmtPercent(CONFIG.KARMA_BONUS_PER_POINT) }}</span>
                   </div>

@@ -119,6 +119,7 @@ export function describeEffects(ef) {
   if (ef.maxDisciples) push('弟子上限', `+${ef.maxDisciples}`, 'good')
   if (ef.habitability) push('宜居度', `+${fmtAmount(ef.habitability)}`, 'good')
   if (ef.habitabilityPerHousing) push('宜居度 / 已入住名额', `+${fmtAmount(ef.habitabilityPerHousing)}`, 'good')
+  if (ef.habitabilityPerBath) push('宜居度 / 净身灵池', `+${fmtAmount(ef.habitabilityPerBath)}`, 'good')
   if (ef.consumeRatio) push('弟子灵气消耗', `-${fmtPercent(Math.min(ef.consumeRatio, CONFIG.UPKEEP_REDUCTION_CAP))}（各来源合计最多减免${fmtPercent(CONFIG.UPKEEP_REDUCTION_CAP)}）`, 'good')
   if (ef.craftBonus) push('制作产出', `+${fmtPercent(ef.craftBonus)}`, 'good')
   if (ef.craftBonusByResource) {

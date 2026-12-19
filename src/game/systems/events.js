@@ -73,8 +73,7 @@ export function eventEffect(state, derived, spec) {
     case 'fortify':
       return { tradeCost: fixedCost({ arrayBase: 1, talisman: state.upgrades.arrayBasics ? 1 : 2 }), peaceSeconds: 900 }
     case 'drive': {
-      const pool = state.buildings.meditationPool
-      const rescue = pool?.count > 0 && pool.on !== false
+      const rescue = state.upgrades.calmMind && state.buildings.cleansingBath?.count > 0
       return { tradeCost: fixedCost({ artifact: 1, pill: rescue ? 1 : 3 }), peaceSeconds: 1800 }
     }
     case 'withdraw':

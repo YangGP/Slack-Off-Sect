@@ -7,7 +7,7 @@ import { CRAFT_MAP } from '@/data/crafts'
 import { daoTreeDepth, worldNeedsMet } from '@/data/samsara'
 import { FAITH_UPGRADE_MAP } from '@/data/faith'
 import { atLeast } from '../numbers'
-import { Dec, MONEY_INFINITY, ONE, ZERO, money, moneyAvailable, moneyMax } from '../decimal'
+import { Dec, MONEY_INFINITY, ONE, ZERO, money, moneyAvailable, moneyMax, moneyMin } from '../decimal'
 import { RESOURCE_MAP } from '@/data/resources'
 import { DAYS_PER_YEAR, CALENDAR, TERMS, DAYS_PER_SEASON, SEASONS } from '@/data/calendar'
 import { REALMS } from '@/data/realms'
@@ -54,34 +54,44 @@ export function softCap(x, limit) {
   return value.isNegative() ? capped.negated() : capped
 }
 
-/** 永久仙缘自身的乘区；不含本世研究提供的额外加成。预览与经济结算共用。 */
+function karmaProduction(points) {
+  return ONE.plus(softCap(points.times(CONFIG.KARMA_BONUS_PER_POINT), CONFIG.KARMA_BONUS_CAP))
+}
+
+/** 仅余额的倍率，供道树计算额外加成。 */
 export function karmaMultipliers(amount) {
   const karma = moneyMax(ZERO, amount ?? ZERO)
   return {
-    karmaMult: ONE.plus(softCap(karma.times(CONFIG.KARMA_BONUS_PER_POINT), CONFIG.KARMA_BONUS_CAP)),
+    karmaMult: karmaProduction(karma),
     karmaStorageMult: ONE.plus(softCap(karma.times(CONFIG.KARMA_STORAGE_PER_POINT), CONFIG.KARMA_STORAGE_CAP)),
   }
 }
 
-/** 道树仅放大余额的加成。研究与因果田另计，燃缘最后独立乘算。 */
+export function retainedKarma(spent) {
+  return moneyMin(CONFIG.KARMA_SPENT_PRODUCTION_CAP, moneyMax(ZERO, spent ?? ZERO))
+}
+
+/** 修持与余额共用产出软上限。道树仅放大余额加成，燃缘最后独立乘算。 */
 export function permanentMultipliers(
   state,
   balance = state.karma,
   burned = state.burnedKarma,
   ratio = 0,
-  storageRatio = karmaShopBonuses(state).storageRatio
+  storageRatio = karmaShopBonuses(state).storageRatio,
+  spent = state.karmaProgression?.totalSpent
 ) {
   const base = karmaMultipliers(balance)
+  const retained = retainedKarma(spent)
+  const production = retained.isZero() ? base.karmaMult : karmaProduction(moneyMax(ZERO, balance ?? ZERO).plus(retained))
   const depth = daoTreeDepth(state)
-  const scale = depth ? ONE.plus(money(depth).times('0.05')) : ONE
-  const amplify = mult => depth ? mult.minus(ONE).times(scale).plus(ONE) : mult
+  const treeBonus = mult => depth ? mult.minus(ONE).times(depth).times('0.05') : ZERO
   const amount = moneyMax(ZERO, burned ?? ZERO)
   const burnMult = amount.isZero() ? ONE : ONE.plus(softCap(amount.times(CONFIG.BURN_PRODUCTION), CONFIG.BURN_PRODUCTION_CAP))
   const burnStorageMult = amount.isZero() ? ONE : ONE.plus(softCap(amount.times(CONFIG.BURN_STORAGE), CONFIG.BURN_STORAGE_CAP))
 
   return {
-    karmaMult: amplify(base.karmaMult).plus(ratio).times(burnMult),
-    karmaStorageMult: amplify(base.karmaStorageMult).times(ONE.plus(storageRatio)).times(burnStorageMult),
+    karmaMult: production.plus(treeBonus(base.karmaMult)).plus(ratio).times(burnMult),
+    karmaStorageMult: base.karmaStorageMult.plus(treeBonus(base.karmaStorageMult)).times(ONE.plus(storageRatio)).times(burnStorageMult),
     burnMult, burnStorageMult,
   }
 }

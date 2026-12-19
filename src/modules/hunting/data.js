@@ -22,10 +22,11 @@ export const HUNT = {
   OVERFLOW_YIELD_CAP: 1,
   CHARM_BONUS: 0.1,
   YIELD_BONUS_CAP: 1.0,
-  /** 自动猎杀间隔（秒）：建议默认 60，可调 30～3600。 */
+  /** 自动猎杀间隔和快捷选项，单位为秒。 */
   AUTO_INTERVAL_DEFAULT: 60,
-  AUTO_INTERVAL_MIN: 30,
+  AUTO_INTERVAL_MIN: 10,
   AUTO_INTERVAL_MAX: 3600,
+  AUTO_INTERVAL_PRESETS: [10, 15, 30, 60, 120, 300, 600],
   /** 猎杀信符减耗上限（只用于猎杀，不影响外交）。 */
   COST_REDUCTION_CAP: 0.9,
 }

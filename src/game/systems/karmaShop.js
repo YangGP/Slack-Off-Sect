@@ -12,7 +12,7 @@ const EMPTY_PROGRESSION = createKarmaProgression()
  * 只依赖数据、金额与资源观察层；
  * core / economy / progression 单向依赖本模块（建筑折扣、效果聚合），反向 import 会成环。
  *
- * 关键口径：**已修持花掉的仙缘不再计入产出乘区**（karmaMultipliers 只吃余额），
+ * 累计投入的前 50 点与余额合计提供基础产出，仓储与道树只计余额。
  * 「囤加成 vs 买特权」是本系统的核心决策。
  */
 
@@ -112,7 +112,7 @@ export function karmaShopUnlocked(state) {
 /**
  * 已购修持的效果聚合（每级数值 × 等级线性求和）。未购买任何条目时全为 0，调用方无需判空。
  * startKit 是结构化效果（{ qi, insight }），由 resetForRebirth 在重修开局单独发放，不在此聚合。
- * 效果只依赖等级快照、不读余额——「花掉的仙缘不计产出」由 karmaMultipliers 的余额口径保证。
+ * 特权效果只依赖等级，累计投入的基础产出由 permanentMultipliers 统一结算。
  */
 export function karmaShopBonuses(state) {
   const out = {

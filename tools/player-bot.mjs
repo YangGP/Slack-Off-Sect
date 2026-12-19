@@ -48,7 +48,6 @@ export const PRIORITY = [
   'forge',
   'talismanHall',
   'incenseCauldron',
-  'meditationPool',
   'cleansingBath',
   'spiritFurCourt',
   'observatory',

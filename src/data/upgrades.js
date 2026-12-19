@@ -484,7 +484,7 @@ const CORE_CULTIVATION = [
     name: '阵基装配',
     glyph: '基',
     cost: { insight: 2600, plank: 1, talisman: 2, ore: 20 },
-    desc: '将导灵纹与固形纹直接刻入木板和玄铁，注入灵气组装阵基。用于讲经堂、静心池及阵法营造。',
+    desc: '将导灵纹与固形纹直接刻入木板和玄铁，注入灵气组装阵基。阵基可用于建造讲经堂、研习《静心诀》和布阵。',
     effects: { craftBonusByResource: { arrayBase: 0.05 } },
     needs: { upgrades: ['conductionRune'], building: { id: 'talismanHall', count: 1 } },
   },
@@ -640,12 +640,10 @@ const CORE_CULTIVATION = [
     id: 'calmMind',
     name: '静心诀',
     glyph: '静',
-    cost: { insight: 4800, daoNote: 6 },
-    desc: '心静则灵气自聚。解锁静心池。',
-    effectDesc: '因此弟子坐得住：静心池提供宜居度，让弟子心神更稳。',
-    effects: { unlockBuildings: ['meditationPool'] },
-    // 静心池造价含阵基与仙草；符箓入门经炼器术已含木作器械，仙草要求凝液与育草产业。
-    // 去掉直接列出的跨线《木作器械》，由符阵链与建筑造价卡进度。
+    cost: { insight: 4800, daoNote: 6, immortalHerb: 10, arrayBase: 2 },
+    desc: '以阵基聚气，借仙草养神，让弟子在净身灵池中静心调息。',
+    effectDesc: '建有净身灵池时，派弟子驱逐药圃妖兽的丹药消耗从 3 枚降至 1 枚。',
+    effects: { habitabilityPerBath: 4 },
     needs: { building: { id: 'herbGarden', count: 1 }, upgrades: ['preachArt'] },
   },
   {

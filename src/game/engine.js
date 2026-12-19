@@ -6,7 +6,7 @@ export { craftYield, maxCraftable, maxCraftableMoney, isAutoCrafting, processing
 export { clamp, habitabilityEffects, softCap, createDerived, entryOf, countOf, activeOf, jobOutputs, idleDisciples, checkNeeds, isBuildingUnlocked, trackPeak, isJobUnlocked, isUpgradeUnlocked, isCostRevealed, isProgressionVisible, isCraftUnlocked, canAfford, payCost, addResource, roundCost, scaleCost, buildingPriceAt, buildingCostFrom, buildingCost, maxAffordable, calendarAt, arrivalInterval, nextArrivalIn, isManualRecruit, realmCost, pushLog, treasureLevel, treasureMult, refineCost, isTreasureForged } from './systems/core'
 export { timeToAfford } from './systems/queries'
 export { recompute, REACTOR_EXCLUDED, reactorAppliesTo } from './systems/economy'
-export { karmaMultipliers, permanentMultipliers, burnPreview } from './systems/core'
+export { karmaMultipliers, permanentMultipliers, retainedKarma, burnPreview } from './systems/core'
 export { buyBuilding, sellBuilding, toggleBuilding, setBuildingPower, setBuildingBoost, setBuildingStage } from './systems/buildings'
 export { buildingMeta, productionStageReady } from '@/data/productionStages'
 export { researchCost, pricedBuildingMeta } from './systems/core'

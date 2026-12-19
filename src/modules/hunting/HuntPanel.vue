@@ -50,7 +50,7 @@ const cost = computed(() => huntCost(derived))
 const lastOutcome = computed(() => state.hunting.lastOutcome)
 const interval = computed(() => settings.value.autoIntervalSeconds || HUNT.AUTO_INTERVAL_DEFAULT)
 const intervalOptions = computed(() => {
-  const presets = [60, 120, 300, 600].map(value => ({ value, label: '每 ' + value + ' 秒' }))
+  const presets = HUNT.AUTO_INTERVAL_PRESETS.map(value => ({ value, label: '每 ' + value + ' 秒' }))
   if (!presets.some(option => option.value === interval.value)) {
     presets.push({ value: interval.value, label: '自定义' })
   }
@@ -82,8 +82,10 @@ function selectField(id) {
   actions.huntSetField(id)
 }
 
-function setInterval(value) {
-  actions.huntSetAutoInterval(Number(value))
+function setCustomInterval(input) {
+  if (Number.isFinite(input.valueAsNumber)) actions.huntSetAutoInterval(input.valueAsNumber)
+  // 越界值被夹回原间隔时，响应式数值没有变化，输入框也要显示实际秒数。
+  input.value = String(interval.value)
 }
 </script>
 
@@ -181,8 +183,10 @@ function setInterval(value) {
           </label>
         </div>
         <div v-if="settings.autoRepeat" class="hunt-autocfg">
-          <StableSelect label="自动猎杀间隔" :model-value="interval" :options="intervalOptions" @update:model-value="setInterval($event)" />
-          <label class="small">自定间隔 <input type="number" aria-label="自定义猎杀间隔秒数" min="30" max="3600" step="30" :value="interval" style="width: 5.5em" @change="setInterval($event.target.value)"> 秒
+          <StableSelect label="自动猎杀间隔" :model-value="interval" :options="intervalOptions" @update:model-value="actions.huntSetAutoInterval($event)" />
+          <label class="small">自定间隔 <input type="number" aria-label="自定义猎杀间隔秒数"
+            :min="HUNT.AUTO_INTERVAL_MIN" :max="HUNT.AUTO_INTERVAL_MAX" step="1" :value="interval"
+            style="width: 5.5em" @change="setCustomInterval($event.target)"> 秒
           </label>
           <span class="small dim">下次约 {{ fmtTime(remain) }} 后</span>
         </div>
