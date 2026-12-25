@@ -102,14 +102,14 @@ export function measurementSources() {
   return Object.fromEntries([...new Set(files)].sort().map(path => [path, sha(readFileSync(path))]))
 }
 
-export function loadMeasurementCheckpoint(path, sources = measurementSources(), { allowSourceDrift = false, allowCompleted = false } = {}) {
+export function loadMeasurementCheckpoint(path, sources = measurementSources()) {
   const envelope = JSON.parse(readFileSync(path, 'utf8'))
   if (sha(JSON.stringify(envelope.payload)) !== envelope.sha256) throw Error('Checkpoint checksum mismatch')
   const cp = parseCheckpoint(JSON.stringify(envelope.payload))
   if (cp.version !== VERSION || cp.node !== process.version) throw Error('Checkpoint schema/node mismatch')
-  if (sha(JSON.stringify(cp.sources)) !== sha(JSON.stringify(sources)) && !allowSourceDrift) throw Error('Checkpoint source/bundle mismatch (set PACING_RESUME_SOURCE_DRIFT=1 only for a measurement-tool-only continuation)')
+  if (sha(JSON.stringify(cp.sources)) !== sha(JSON.stringify(sources))) throw Error('Checkpoint source/bundle mismatch')
   if (resolve(dirname(path)) !== resolve(cp.directory)) throw Error('Checkpoint directory mismatch')
-  if (cp.simulator.terminal && !allowCompleted) throw Error('Measurement already complete; do not resume a completed run')
+  if (cp.simulator.terminal) throw Error('Measurement already complete; do not resume a completed run')
   for (const file of cp.recorder.files) {
     if (!/^records-\d{6}\.jsonl$/.test(file.name)) throw Error('Invalid chunk filename')
     if (sha(readFileSync(join(cp.directory, file.name))) !== file.sha256) throw Error(`Corrupt record chunk: ${file.name}`)

@@ -6,10 +6,11 @@ import { CULTIVATION_MAP, FAITH_UPGRADE_MAP } from '../../src/data/faith.js'
 import { EVENT_MAP } from '../../src/data/events.js'
 import { daoReward, daoContributions, SAMSARA, DAO_PERK_MAP } from '../../src/data/samsara.js'
 import { KARMA_PERK_MAP } from '../../src/data/karmaShop.js'
-import { ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
+import { ASCEND_REALM_INDEX, BREAKTHROUGH_AIDS, REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
 import { housingSnapshot, nextHome } from './housing.mjs'
 import * as E from '../../src/game/engine.js'
 import { createBot } from '../player-bot.mjs'
+import { createOptimizer } from '../optimizer-bot.mjs'
 import { economyAssessment } from './pacing-economy.mjs'
 import { createResourceRecorder } from './resource-recorder.mjs'
 import { createSeededRandom } from './measurement-state.mjs'
@@ -31,7 +32,7 @@ const argumentNames = {
   sampleSeconds: 'sample-seconds', stopAfterReincarnation: 'stop-after-reincarnation', contentBalance: 'content-balance',
   shop: 'shop', shopKarmaBudget: 'shop-karma-budget', shopDaoBudget: 'shop-dao-budget',
   ascendDelay: 'ascend-delay', reincarnatePolicy: 'reincarnate-policy', endMode: 'end-mode',
-  disciple: 'disciple', eventSnapshots: 'event-snapshots',
+  disciple: 'disciple', eventSnapshots: 'event-snapshots', facilityCaps: 'facility-caps', mindSeal: 'mind-seal',
 }
 const argumentKeys = Object.fromEntries(Object.entries(argumentNames).map(([key, name]) => [name, key]))
 
@@ -41,7 +42,8 @@ export function pacingOptions(args = []) {
     reincarnations: 0, reincarnateRealm: REINCARNATE_REALM_INDEX, reincarnatePopulation: 0,
     reincarnatePreparation: 'none', stopRealm: 0, details: 'full', record: false,
     sampleSeconds: 1800, stopAfterReincarnation: false, contentBalance: false, shop: 'none', shopKarmaBudget: 0, shopDaoBudget: 0,
-    ascendDelay: 0, reincarnatePolicy: 'planned', endMode: 'settlements', disciple: 'off', eventSnapshots: false }
+    ascendDelay: 0, reincarnatePolicy: 'planned', endMode: 'settlements', disciple: 'off', eventSnapshots: false,
+    facilityCaps: 'default', mindSeal: 'off', bot: 'reference' }
   for (const arg of args) {
     const match = /^--([a-z-]+)=(.+)$/.exec(arg)
     if (!match) throw Error(`无效测量参数：${arg}`)
@@ -51,6 +53,11 @@ export function pacingOptions(args = []) {
     result[key] = typeof result[key] === 'boolean' ? (match[2] === '1' || match[2] === 'true') : typeof result[key] === 'number' ? Number(match[2]) : match[2]
   }
   if (!args.some(arg => arg.startsWith('--total-wall-seconds='))) result.totalWallSeconds = result.wallSeconds
+  if (!['reference', 'optimizer'].includes(result.bot)) throw Error('未知机器人')
+  if (result.bot === 'optimizer' && (result.decisionSeconds !== 5 || result.batchActions !== 1 ||
+      result.visits !== 'active' || result.reincarnatePreparation !== 'none' || result.shop === 'fixed' ||
+      result.contentBalance || result.mindSeal !== 'off' || result.eventSnapshots || result.ascendDelay !== 0 ||
+      result.labor !== 'reference')) throw Error('optimizer 要求连续在线、每 5 秒单次操作，不能混用批量或派生策略')
   if (!Number.isFinite(result.hours) || result.hours <= 0 || result.hours > 8760 ||
     !Number.isInteger(result.seed) || result.seed < 0 || result.seed > 0xffffffff ||
     !['natural', 'guaranteed'].includes(result.outcomes) || !['none', 'full'].includes(result.aids) ||
@@ -78,27 +85,28 @@ export function pacingOptions(args = []) {
     !Number.isFinite(result.ascendDelay) || result.ascendDelay < 0 || result.ascendDelay > 1 ||
     !['planned', 'always'].includes(result.reincarnatePolicy) ||
     !['settlements', 'window'].includes(result.endMode) || !['off', 'standard', 'natural'].includes(result.disciple) ||
+    !['off', 'control', 'priority'].includes(result.mindSeal) ||
     typeof result.eventSnapshots !== 'boolean' ||
+    !/^(default|(?:splitArray|polarizeArray|annihilationFurnace):\d+(?:,(?:splitArray|polarizeArray|annihilationFurnace):\d+)*)$/.test(result.facilityCaps) ||
     result.endMode === 'window' && (result.stopAfterReincarnation || result.stopRealm > 0) ||
     result.reincarnatePolicy === 'always' && (result.stopAfterReincarnation || result.stopRealm > 0) ||
     result.stopAfterReincarnation && (result.reincarnations < 1 || result.stopRealm > 0)) throw Error('测量参数超出允许范围')
   return result
 }
 
-/** 恢复只调整显式计算预算，或将观察期限延长；不修改模拟状态、时钟、随机流。 */
+/** 恢复只调整计算预算，保留观察窗口、目标与随机流。 */
 export function configurePacingResume(checkpoint, args = []) {
-  const overrides = {}, allowed = new Set(['wall-seconds', 'total-wall-seconds', 'hours', 'end-mode', 'lives'])
+  const overrides = {}, allowed = new Set(['wall-seconds', 'total-wall-seconds'])
   for (const arg of args) {
     const match = /^--([a-z-]+)=(.+)$/.exec(arg)
-    if (!match || !allowed.has(match[1]) || Object.hasOwn(overrides, match[1])) throw Error('恢复仅允许唯一的单次／累计计算预算或延长期限参数')
+    if (!match || !allowed.has(match[1]) || Object.hasOwn(overrides, match[1])) throw Error('恢复仅允许唯一的单次／累计计算预算')
     overrides[match[1]] = match[2]
   }
   const previousTotal = checkpoint.options.totalWallSeconds ?? checkpoint.options.wallSeconds
   const options = pacingOptions(Object.entries({ ...checkpoint.options, totalWallSeconds: previousTotal,
-    ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [argumentKeys[key] || key, key === 'end-mode' ? value : Number(value)])) })
+    ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [argumentKeys[key], Number(value)])) })
     .map(([key, value]) => `--${argumentNames[key] || key}=${value}`))
   if (options.totalWallSeconds < previousTotal) throw Error('恢复不能减少累计预算')
-  if (overrides.hours != null && options.hours < checkpoint.options.hours) throw Error('恢复不能缩短观察期限')
   return { ...checkpoint, options, budgetChange: options.totalWallSeconds === previousTotal ? null : {
     previousTotalWallSeconds: previousTotal, totalWallSeconds: options.totalWallSeconds,
     atGameSeconds: checkpoint.simulator.elapsed, wallSpent: checkpoint.simulator.wallSpent } }
@@ -223,6 +231,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   }
   const recorder = options.record ? createResourceRecorder({ options, root: control.recordRoot, resume: control.derived ? null : control.resume,
     runInfo: control.runInfo, ...control.recorderOptions }) : null
+  if (recorder) control.onRecording?.(recorder.dir)
   // 事件和突破使用独立随机流，不让事件抽签改变成对样本的突破随机序列。
   const eventRandom = createSeededRandom((options.seed ^ 0x9e3779b9) >>> 0, saved?.eventRng), breakthroughRandom = createSeededRandom(options.seed, saved?.breakthroughRng)
   let mode = 'online'
@@ -444,7 +453,14 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   const spendingGoal = () => awaitingPopulation() ? plannedHome?.cost ?? {} : need()
   const botProjects = () => !awaitingPopulation() ? projects()
     : plannedHome ? [{ id: plannedHome.id, count: E.countOf(state, plannedHome.id) + 1 }] : []
-  const bot = createBot(state, derived, { realmCost: spendingGoal, breakthrough: attempt,
+  const facilityCaps = options.facilityCaps === 'default' ? null : Object.fromEntries(
+    options.facilityCaps.split(',').map(entry => { const [id, count] = entry.split(':'); return [id, Number(count)] }))
+  const sealAids = options.aids === 'full' ? BREAKTHROUGH_AIDS[ASCEND_REALM_INDEX] : []
+  const optimized = options.bot === 'optimizer'
+  const bot = (optimized ? createOptimizer : createBot)(state, derived, { realmCost: spendingGoal, breakthrough: attempt,
+    facilityCaps, mindSeal: options.mindSeal,
+    sealQuote: () => sealAids.reduce((sum, aid) => sum.plus(aid.cost.ascensionSeal ?? 0),
+      E.realmCost(state, derived, ASCEND_REALM_INDEX).ascensionSeal).toString(),
     particleInvestments: options.projects === 'stage',
     immortalInvestments: options.projects === 'stage',
     protectBreakthrough: options.reserve === 'ready',
@@ -464,6 +480,12 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       const source = value.reserveSource
       const key = source ? `${source.kind}:${source.id || source.target}` : 'none'
       decisionSummary.reserveCounts[key] = (decisionSummary.reserveCounts[key] || 0) + 1
+      if (value.mindSeal) {
+        const history = decisionSummary.mindSeal ||= []
+        const status = { life, realm: state.realm, ...value.mindSeal }
+        const { seconds, ...previous } = history.at(-1) || {}
+        if (JSON.stringify(status) !== JSON.stringify(previous)) history.push({ seconds: elapsed, ...status })
+      }
       if (value.research?.purchased) {
         addSpending(decisionSummary.researchSpending, value.research.cost); lastProgressAt = elapsed
         if (value.investment?.id === value.research.id) recordInvestment(value.investment, value.research)
@@ -528,6 +550,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       if (result.ok) { spentFaith = spentFaith.plus(result.spent); changed = true }
     }
     const buy = (kind, id) => {
+      if (optimized && changed) return false
       const cost = kind === 'ritual' ? E.ritualCost(state, id) : kind === 'cultivation' ? E.cultivationCost(state, id) : E.money(FAITH_UPGRADE_MAP[id].cost.vow || 0)
       const ok = kind === 'ritual' ? E.buyRitual(state, id) : kind === 'cultivation' ? E.buyCultivation(state, id) : E.buyFaithUpgrade(state, id)
       if (ok) {
@@ -541,7 +564,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     if (!state.upgrades.incenseRite) buy('upgrade', 'incenseRite')
     if (E.ritualLevel(state, 'holdVows') < 1) buy('ritual', 'holdVows')
     if (!state.upgrades.greatVowScripture) buy('upgrade', 'greatVowScripture')
-    if (E.canAttest(state) && state.resources.vow.gte(10000)) {
+    if ((!optimized || !changed) && E.canAttest(state) && state.resources.vow.gte(10000)) {
       E.attestDaoHeart(state, 10000); changed = true
       if (firstDaoHeart == null && E.totalDaoHeart(state).gte(1)) firstDaoHeart = elapsed
     }
@@ -549,6 +572,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       if (E.cultivationLevel(state, id) < CULTIVATION_MAP[id].max && buy('cultivation', id)) break
     }
     if (changed) E.recompute(state, derived)
+    return changed
   }
   const adviceStep = () => {
     if (!options.contentBalance || !derived.craftTargetsUnlocked) return
@@ -577,6 +601,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       if (E.openDaoShop(state, derived)) {
         shopActions.push({ seconds: elapsed, life, realm: state.realm, kind: 'open', costDaoHeart: 1,
           beforeDaoHeart, afterDaoHeart: num(state.resources.daoHeart) })
+        if (optimized) return
       }
     }
     if (options.shop === 'fixed') {
@@ -753,7 +778,9 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   // B 组仅切换真实自动培养开关：natural 强制全关作为对照；standard 在真实前置满足时逐项打开。
   const syncDiscipleAutomation = () => {
     if (options.disciple === 'off') return
+    const initial = automationActions.length
     const set = (key, value, reason) => {
+      if (optimized && automationActions.length > initial) return
       if (state.settings[key] === value) return
       const before = state.settings[key]
       state.settings[key] = value
@@ -794,7 +821,10 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
         Math.max(0.001, num(E.eventResourceRate(state, derived, row.res))), 0)
       return { index, score, affordable: outcome.affordable }
     }).filter(c => c.affordable).sort((a, b) => b.score - a.score || a.index - b.index)
-    if (choices.length) E.resolveChoice(state, derived, choices[0].index)
+    if (choices.length) {
+      E.resolveChoice(state, derived, choices[0].index)
+      return true
+    }
   }
   // resumeStage 仅用于派生续跑时验证“快照后继续原动作”：0 前置与快照，1 从结算前继续，2 从结算后快照继续进度。
   const reincarnate = (resumeStage = null) => {
@@ -958,9 +988,41 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     if (options.endMode !== 'window' && ascensions.length >= options.lives) { stopReason = 'ascensions'; return true }
     return false
   }
+  const singleAction = () => {
+    if (chooseEvent()) return 'event'
+    if (E.canAscend(state)) { ascend(); return 'ascend' }
+    if (reincarnate()) return 'reincarnate'
+    const purchases = shopActions.length
+    if (options.shop === 'plan' && (state.karma.gt(0) || state.dao.gt(0) ||
+        (!state.samsara.shopOpen && state.resources.daoHeart.gte(1)))) shopStep()
+    if (shopActions.length !== purchases) return 'shop:' + (shopActions.at(-1).id || shopActions.at(-1).kind)
+    const settings = automationActions.length
+    syncDiscipleAutomation()
+    if (automationActions.length !== settings) return 'setting:' + automationActions.at(-1).key
+    attempt()
+    if (lastAttempt === elapsed) return 'breakthrough'
+    if (elapsed % 60 === 0 && faithStep()) return 'faith'
+    plannedHome = awaitingPopulation() ? nextHome(state, derived, true) : null
+    return bot.act()
+  }
   const interact = () => {
     recorder?.choices(state, derived, now)
     interactionCount++
+    if (optimized) {
+      const stats = decisionSummary.optimizer ||= { counts: {}, last: null, minGap: null, first: {} }
+      if (stats.last != null && elapsed - stats.last !== 5) throw Error('操作间隔偏离五秒')
+      const beforeLife = life
+      const action = singleAction()
+      if (stats.last != null) stats.minGap = elapsed - stats.last
+      stats.last = elapsed
+      stats.first[beforeLife + ':' + action] ??= elapsed
+      if (action !== 'wait') lastProgressAt = elapsed
+      stats.counts[action] = (stats.counts[action] || 0) + 1
+      decisionCount++
+      nextDecisionAt = elapsed + 5
+      execution = null
+      return
+    }
     for (let i = 0; i < options.batchActions; i++) {
       const beforeReincarnations = reincarnations.length
       execution = { stage: 'act-start', batchIndex: i, beforeReincarnations }
@@ -1129,7 +1191,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
       interact()
       if (shouldStop()) break
       if (options.stopRealm && state.realm >= options.stopRealm) { stopReason = 'realm-target'; break }
-      if (ascend()) break
+      if (!optimized && ascend()) break
     }
     const seconds = Math.min(5, total - elapsed, waking ? onlineEnd - phase : elapsed < 900 ? 900 - elapsed : 120 - phase,
       nextDecisionAt - elapsed)
@@ -1143,7 +1205,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
     observe('online', seconds)
     if (options.stopAfterReincarnation && reincarnations.length >= options.reincarnations) { stopReason = 'reincarnations'; break }
     if (options.stopRealm && state.realm >= options.stopRealm) { stopReason = 'realm-target'; break }
-    if (ascend()) break
+    if (optimized ? complete() : ascend()) break
     saveCheckpointIfNeeded()
     if (elapsed % 21600 === 0) {
       const checkpoint = snapshot()
@@ -1161,7 +1223,7 @@ export function measurePacing(input = {}, progress = () => {}, control = {}) {
   if (options.details === 'decisions') E.recompute(state, derived)
   if (recorder) checkpointPath = saveCheckpoint()
   const recording = recorder ? recorder.finish(state, { completed: complete(), stopReason, elapsed: now, derived }) : null
-  return { strategy: options.contentBalance ? PACING_STRATEGY + '-advice' : PACING_STRATEGY, options, derived: derivedInfo, derivedMeta: derivedInfo, completed: complete(), stopReason,
+  return { strategy: optimized ? 'optimizer-5s-v2' : options.contentBalance ? PACING_STRATEGY + '-advice' : PACING_STRATEGY, options, derived: derivedInfo, derivedMeta: derivedInfo, completed: complete(), stopReason,
     simulatedSeconds: elapsed, wallSeconds: (performance.now() - started) / 1000,
     cumulativeWallSeconds: (saved?.wallSpent || 0) + (performance.now() - started) / 1000,
     wallBudgetChanges,

@@ -30,6 +30,10 @@
     "balance:events": "node tools/run.mjs event-balance",
     "balance:visits": "node tools/run.mjs playstyles",
     "balance:track": "node tools/run.mjs balance-telemetry",
+    "balance:optimizer": "node tools/run.mjs balance-telemetry --bot=optimizer --visits=active --decision-seconds=5 --batch-actions=1 --events=1 --faith=growth --disciple=standard --shop=plan --details=decisions --trace-limit=0",
+    "balance:export": "node tools/run.mjs resource-report",
+    "balance:evidence": "node tools/balance-evidence.mjs",
+    "balance:mind-seal": "node tools/balance-mind-seal.mjs",
     "balance:kittens": "node tools/kittens/first-reset.mjs",
     "check:kittens": "node tools/kittens/check.mjs",
     "docs:tables": "node tools/dump-tables.mjs",
@@ -43,6 +47,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.9",
+    "fflate": "0.8.3",
     "jsdom": "^30.1.2",
     "vite": "^8.3.3"
   }

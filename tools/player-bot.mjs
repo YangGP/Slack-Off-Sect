@@ -391,6 +391,9 @@ export function createBot(state, derived, policy = {}) {
       if (!E.checkNeeds(state, meta.needs)) { reject(id, 'prerequisites', cost); continue }
       // 攒破境前置研究期间：先别买吃这些资源的建筑，把手头那份攒够再去点研究。
       const required = E.countOf(state, id) < (requiredBuildings.get(id) || 0)
+      const capped = policy.facilityCaps && Object.hasOwn(policy.facilityCaps, id) &&
+        E.countOf(state, id) >= policy.facilityCaps[id]
+      if (capped && !required) { reject(id, 'facility-cap', cost); continue }
       if (policy.particleInvestments && state.realm === 5 && id === 'splitArray' &&
         E.countOf(state, id) > 0 && !required) { reject(id, 'no-payback', cost); continue }
       if (policy.immortalInvestments && ['harvestPlatform', 'immortalArray'].includes(id) && !required) {
@@ -853,10 +856,31 @@ export function createBot(state, derived, policy = {}) {
       const cost = (u) => E.moneySum(Object.values(u.cost || {}))
       return cost(a).cmp(cost(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     })
-    let researchDecision = null
-    if (ups.length) {
+    const reserveBlocker = u => reserveCost && !prereq.has(u.id) && !storageFixIds.has(u.id)
+      ? Object.keys(u.cost).find(r => moneyLt(money(state.resources[r] ?? ZERO).minus(u.cost[r]), reserveCost[r] ?? ZERO))
+      : null
+    let researchDecision = null, mindSeal = null, priority = null
+    // 两组共用可见性、预留和真实支付。仅实验组能把可支付的心印法移到本次研究位。
+    if (['control', 'priority'].includes(policy.mindSeal) && !state.upgrades.mindSeal) {
+      const meta = UPGRADE_MAP.mindSeal
+      const unlocked = E.isUpgradeUnlocked(state, meta)
+      const visible = availableUpgrades.includes(meta.id)
+      const seal = { ...meta, cost: E.researchCost(state, meta) }
+      const affordable = E.canAfford(state, seal.cost)
+      const blocker = affordable && reserveBlocker(seal)
+      const allowed = unlocked && visible && (!policy.allowUpgrade || policy.allowUpgrade(seal)) &&
+        (!policy.onlyBreakthrough || prereq.has(seal.id) || storageFixIds.has(seal.id))
+      const eligible = !!(allowed && affordable && !blocker)
+      if (eligible && policy.mindSeal === 'priority') priority = seal
+      const reason = !unlocked ? 'prerequisite' : !allowed ? 'filtered' : !affordable ? 'insufficient'
+        : blocker ? 'reserve' : !priority && !ups.some(u => u.id === seal.id) ? 'focus' : 'queue'
+      mindSeal = { reason, unlocked, visible, affordable, eligible, quote: policy.sealQuote?.() }
+      if (reason === 'insufficient') mindSeal.missing = Object.keys(seal.cost).filter(r => moneyLt(state.resources[r] ?? ZERO, seal.cost[r]))
+      if (reason === 'reserve') mindSeal.reserve = { resource: blocker, source: reserveSource }
+    }
+    if (priority || ups.length) {
       // 优先：破境链上的前置研究、以及补仓储上限的研究；其余仍只点队首那条以免过度参悟。
-      const u =
+      const u = priority ||
         ups.find((x) => x.id === 'homePlanning' && E.canAfford(state, x.cost)) ||
         ups.find((x) => x.id === 'flowField' && E.canAfford(state, x.cost)) ||
         ups.find((x) => x.id === 'earthEssence' && E.canAfford(state, x.cost)) ||
@@ -864,17 +888,22 @@ export function createBot(state, derived, policy = {}) {
         ups.find((x) => storageFixIds.has(x.id) && E.canAfford(state, x.cost)) ||
         ups.find((x) => comfortOnly(x) && normalHabitability() < comfortFloor() && E.canAfford(state, x.cost)) ||
         ups[0]
-      const spendsReserve = reserveCost && !prereq.has(u.id) && !storageFixIds.has(u.id) &&
-        Object.entries(u.cost).some(([r, v]) => moneyLt(money(state.resources[r] ?? ZERO).minus(v), reserveCost[r] ?? ZERO))
+      const spendsReserve = reserveBlocker(u)
       const affordable = E.canAfford(state, u.cost)
       researchDecision = { id: u.id, cost: u.cost, spendsReserve: !!spendsReserve, affordable, purchased: false,
         particleRateBefore: derived.net.qiParticle }
       if (!spendsReserve && affordable) researchDecision.purchased = E.research(state, derived, u.id)
       researchDecision.particleRateAfter = derived.net.qiParticle
+      if (mindSeal && u.id === 'mindSeal' && researchDecision.purchased) {
+        Object.assign(mindSeal, { reason: 'purchased', paid: u.cost, quoteAfter: policy.sealQuote?.(),
+          seals: state.resources.ascensionSeal?.toString() ?? '0' })
+      } else if (mindSeal?.eligible) {
+        mindSeal.selected = { id: u.id, purchased: researchDecision.purchased, spendsReserve: !!spendsReserve }
+      }
     }
 
     policy.onDecision?.({ reserveSource, reserveCost, shortRes, capacityNeed,
-      research: researchDecision, investment, requiredBuildings: Object.fromEntries(requiredBuildings), prerequisites: [...prereq] })
+      research: researchDecision, mindSeal, investment, requiredBuildings: Object.fromEntries(requiredBuildings), prerequisites: [...prereq] })
     buildStep(0, reserveCost, shortRes, requiredBuildings)
     tradeStep()
 
@@ -962,5 +991,5 @@ export function createBot(state, derived, policy = {}) {
     if (advanced) assignJobs()
   }
 
-  return { act, assignJobs, buildStep, prerequisites: breakthroughPrereqs }
+  return { act, assignJobs, buildStep, prerequisites: breakthroughPrereqs, capacityDemand, importNeeds }
 }
