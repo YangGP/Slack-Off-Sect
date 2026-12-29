@@ -15,6 +15,7 @@ import { CRAFTS } from '@/data/crafts'
 import { computeAutoCraftDrain } from './craftingRules'
 import { discipleFactor } from '@/data/disciples'
 import { loyaltyEfficiency, daoLevel } from '@/data/samsara'
+import { facilityRunning } from './worldRules'
 import { planWorlds, finishWorldPlan, attachWorldPlan, worldSegment } from './worldRules'
 import { talentBonus } from '@/data/talents'
 import { isEntryEnabled } from '@/data/modules'
@@ -344,6 +345,11 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
       for (const k in prodMap) {
         // 炉内自用能（变更 4）：从毛输出扣减，得出净供能；不参与供能门禁，故零库存也能首启。
         const gross = prodMap[k].times(on).times(powMult)
+        if (meta.id === 'annihilationFurnace' && k === 'qiEnergy' && support.energyResonance) {
+          const extra = gross.times(support.energyResonance)
+          prod[k] = prod[k].plus(extra)
+          addSource(k, { kind:'world', id:'energyResonance', label:'灵能共鸣阵', raw:extra })
+        }
         const net = moneyMax(ZERO, gross.minus((selfUseMap?.[k] ?? ZERO).times(on)))
         if (meta.id === 'polarizeArray') polarizeRaw[k] = net
         addSource(k, { kind: 'building', id: meta.id, label: meta.name, count: on, raw: net })
@@ -648,6 +654,7 @@ export function recomputeRaw(state, derived, supply, seconds = 1, support = {}) 
     net[r.id] = (rates[r.id] ?? ZERO).minus(out)
   }
 
+  if (state.worlds?.spirit?.level && facilityRunning(state, 'energyVault')) max.qiEnergy = max.qiEnergy.plus(19000)
   // 专项扩容仅增加指定建筑自身的定额仓储，基础仓容和其他来源不参与。
   for (const [id, value] of Object.entries(acc.buildingStorageRatio || {})) {
     const meta = BUILDING_MAP[id]

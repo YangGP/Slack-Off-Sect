@@ -28,6 +28,7 @@ export const smokeChecks = [
   buildings.knowledgeBuildingDiscount,
   catalog.dataIntegrity,
   samsara.samsaraLifecycle,
+  samsara.worldTraining,
   startup.initialState,
   storage.uncappedCrafting,
   storage.warehouseConsolidation,

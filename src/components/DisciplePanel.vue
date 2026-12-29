@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { state, derived, actions } from '@/game/store'
+import { state, derived, actions, ui } from '@/game/store'
 import { JOBS } from '@/data/jobs'
 import { idleDisciples, nextArrivalIn, isManualRecruit, discipleBreakthroughPreview, discipleBatchBreakthroughPreview, discipleDismissalPreview, discipleAidPreview, recruitPreview, canAfford, discipleCultivationRate, autoBreakthroughTarget, autoSpendFloors, daoLevel, bookPurchaseInfo } from '@/game/engine'
 import { REALMS } from '@/data/realms'
@@ -14,11 +14,20 @@ import { fmt, fmtAmount, fmtCost, fmtRate, fmtTime } from '@/game/format'
 import { ZERO, money, moneyFinite } from '@/game/decimal'
 import HoverTip from './HoverTip.vue'
 import StableSelect from './StableSelect.vue'
-import { loyaltyEfficiency } from '@/data/samsara'
+import { WORLD_DEFS, loyaltyEfficiency } from '@/data/samsara'
 import DiscipleDetail from './DiscipleDetail.vue'
 import DiscipleCultivation from './DiscipleCultivation.vue'
 import DiscipleMarrow from './DiscipleMarrow.vue'
 
+const assignments = computed(() => {
+  const map = new Map()
+  for (const w of WORLD_DEFS) {
+    const e = state.worlds[w.id]
+    if (e.memberId) map.set(e.memberId, w.name + '驻守')
+    for (const p of e.pupils) map.set(p.id, w.name + '随修')
+  }
+  return map
+})
 const idle = computed(() => idleDisciples(state))
 const waitNext = computed(() => nextArrivalIn(state, derived))
 // 主动招募（《招贤纳士》解锁）：与自动前来互斥，见 docs/DISCIPLE-PROGRESSION.md §2.5。
@@ -26,7 +35,8 @@ const recruitManual = computed(() => isManualRecruit(state, derived))
 const recruitCards = computed(() => derived.recruitModeUnlocked
   ? RECRUIT_TIERS.map(tier => recruitPreview(state, derived, tier.id))
   : [])
-const activeTab = ref('training')
+const activeTab = ref(ui.openWorldRoster ? 'roster' : 'training')
+ui.openWorldRoster = false
 const tabs = [{ id: 'training', name: '培养总览' }, { id: 'roster', name: '弟子名册' }, { id: 'recruit', name: '招募' }]
 const managementPanel = ref(null)
 const rosterLayout = ref(null)
@@ -71,7 +81,9 @@ const statusOptions = [
   { value: 'mismatch', label: '专长未生效', matches: member => (member.talents || []).some(entry => TALENT_MAP[entry.id]?.jobId && TALENT_MAP[entry.id].jobId !== member.roleId) },
   { value: 'idle', label: '闲散', matches: member => !member.roleId && !member.onMission },
   { value: 'injured', label: '受伤', matches: member => member.injury > 0 },
-  { value: 'mission', label: '驻守', matches: member => !!member.onMission },
+  { value: 'mission', label: '驻守', matches: member => assignments.value.get(member.id)?.endsWith('驻守') },
+  { value: 'study', label: '随修', matches: member => assignments.value.get(member.id)?.endsWith('随修') },
+  { value: 'hunting', label: '出猎', matches: member => member.onMission && !assignments.value.has(member.id) },
 ]
 const statusCounts = computed(() => Object.fromEntries(statusOptions.map(option => [option.value, state.disciples.members.filter(option.matches).length])))
 const advancedFilterCount = computed(() => [jobFilter, realmFilter, rootFilter, talentFilter, trainFilter, focusFilter].filter(filter => filter.value !== 'all').length)
@@ -92,7 +104,7 @@ const filtered = computed(() => sortDisciples(state.disciples.members.filter(mem
   (trainFilter.value === 'all' || (member.aidBonus || 0) > 0) &&
   (jobFilter.value === 'all' || (jobFilter.value === 'idle' ? !member.roleId && !member.onMission : member.roleId === jobFilter.value)) &&
   (focusFilter.value === 'all' || member.focus === true) &&
-  talentMatches(member, talentFilter.value)), sortOrder.value, member => discipleCultivationRate(state, member)))
+  talentMatches(member, talentFilter.value)), sortOrder.value, member => discipleCultivationRate(state, member, derived.worldPlan?.training)))
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / 30)))
 const visible = computed(() => filtered.value.slice(Math.min(page.value, pages.value - 1) * 30, (Math.min(page.value, pages.value - 1) + 1) * 30))
 const selectedIds = computed(() => filtered.value.filter(member => selectedSet.value.has(member.id)).map(member => member.id))
@@ -107,6 +119,8 @@ function selectPage(checked = true) {
   selected.value = [...ids]
 }
 const dismissal = computed(() => discipleDismissalPreview(state, selectedIds.value))
+const selectedGuarded = computed(() => discipleBatchBreakthroughPreview(state, derived, selectedIds.value)
+  .entries.filter(e => e.member.pendingTribulationRealm).length)
 const canBatchBreakthrough = computed(() => filtered.value.some(member => selectedSet.value.has(member.id) && readyToBreakthrough(member)))
 const realmOptions = [{ value: 'all', label: '全部境界' }, ...REALMS.map((realm, index) => ({ value: String(index), label: realm.name }))]
 const rootOptions = [{ value: 'all', label: '全部灵根' }, ...SPIRITUAL_ROOTS.map(root => ({ value: root.id, label: root.name }))]
@@ -225,14 +239,14 @@ function upkeepRate(value) {
 const managementRows = computed(() => visible.value.map(member => {
   const dismissalCost = discipleDismissalCost(member, state.realm)
   return {
-    ...member, factor: discipleFactor(member, state.realm),
+    ...member, assignment: assignments.value.get(member.id) || (member.onMission ? '出猎' : ''), factor: discipleFactor(member, state.realm),
     jobFactor: discipleFactor(member, state.realm) * (1 + talentBonus(member, 'job')) * loyaltyEfficiency(member),
     talentRows: (member.talents || []).map(entry => {
       const meta = TALENT_MAP[entry.id]
       return meta ? { ...meta, level: entry.level, description: talentDescription(meta, entry.level) } : null
     }).filter(Boolean),
     aid: discipleAidPreview(state, member),
-    rate: discipleCultivationRate(state, member), root: SPIRITUAL_ROOT_MAP[member.spiritualRoot],
+    rate: discipleCultivationRate(state, member, derived.worldPlan?.training), root: SPIRITUAL_ROOT_MAP[member.spiritualRoot],
     // 口粮与逐出费用都是金额：先在 Decimal 域分摊，界面只负责格式化。
     upkeep: derived.discipleWeight > 0
       ? money(derived.upkeep).times(discipleFactor(member, state.realm)).div(derived.discipleWeight)
@@ -341,6 +355,7 @@ async function dismiss(ids) {
           <p v-if="batchPreview.blockedBy.length" class="small dim">
             {{ batchPreview.reserved ? '需保留给宗门破境' : '材料不足' }} · {{ batchPreview.blockedBy.map(id => RESOURCE_MAP[id].name).join('、') }}，余下 {{ readyIds.length - batchPreview.entries.length }} 人等待。
           </p>
+          <span v-if="batchPreview.entries.some(e => e.member.pendingTribulationRealm)">含预付护劫丹 {{ batchPreview.entries.filter(e => e.member.pendingTribulationRealm).length }} 人</span>
           <button v-if="readyIds.length" type="button" class="btn" :disabled="!batchPreview.entries.length" @click="actions.breakthroughDisciples(readyIds, true)">尝试突破 {{ batchPreview.entries.length }} 人</button>
         </section>
         <section v-if="derived.discipleTrainingUnlocked" class="training-overview" aria-label="重点弟子服丹">
@@ -448,6 +463,7 @@ async function dismiss(ids) {
         <div v-if="selectedIds.length" class="management-batch" role="group" aria-label="弟子批量操作">
           <strong class="small">已选 {{ selectedIds.length }} 人</strong>
           <div class="member-actions">
+            <span v-if="selectedGuarded" class="small">将消耗已预付护劫丹 {{ selectedGuarded }} 枚</span>
             <button class="btn" :disabled="!canBatchBreakthrough" @click="actions.breakthroughDisciples(selectedIds)">所选弟子突破</button>
             <button class="btn" @click="actions.setDiscipleFocus(selectedIds, true)">标为重点</button>
             <button class="btn" @click="actions.setDiscipleFocus(selectedIds, false)">取消重点</button>
@@ -480,7 +496,7 @@ async function dismiss(ids) {
                       <span v-if="member.focus" class="focus-flag">重点</span>
                     </div>
                   </td>
-                  <td class="dim">{{ REALMS[member.realm].name }}</td>
+                  <td class="dim">{{ REALMS[member.realm].name }} <small>{{ member.assignment }}{{ member.pendingTribulationRealm ? " · 护劫丹" : "" }}</small></td>
                   <td :class="member.preview.ready ? (member.preview.affordable ? 'good' : 'bad') : 'dim'">
                     {{ member.preview.ready && !member.preview.affordable ? '突破缺料' : member.preview.status === '受宗门境界限制' ? '境界受限' : member.preview.status }}
                   </td>

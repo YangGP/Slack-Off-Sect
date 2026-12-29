@@ -408,9 +408,13 @@ for (const resource of CORE_RESOURCES) {
 /** 核心资源 + 可选模块（猎杀）贡献的资源，按锚点插回保持原顺序 */
 const WORLD_RESOURCES = [
   ['heavenBrick', '天砖', '砖'], ['worldBeam', '界梁', '梁'], ['worldCore', '界枢', '枢'],
+  ['veinEssence','地脉灵髓','脉','凝髓台提取，合炼果实与丹药。'], ['ancientGinseng','万年灵参','参','万年药圃培育，用于合炼。'],
+  ['thunderEssence','雷劫精华','雷','雷劫台收集，用于护劫丹。'], ['wisdomFruit','悟道果','悟','悟道古树培育，提升天赋等级。'],
+  ['fortuneSeed','造化莲子','莲','悟道古树培育，领悟新天赋。'], ['ginsengPill','参髓丹','丹','造化丹炉炼制，高境补修。'],
+  ['tribulationPill','护劫丹','劫','造化丹炉炼制，辅助一次突破。'],
   ['clearMarrow', '清灵髓', '髓'], ['worldSand', '镇界砂', '砂'],
-].map(([id, name, glyph]) => ({ id, name, glyph, color: '#a3cfc0', baseMax: Infinity, noProduction: true,
-  desc: id === 'clearMarrow' ? '洗髓小界所得，用于渡劫弟子个人终极准备。' : id === 'worldSand' ? '护道小界所得，用于全宗集体渡劫。' : '天工坊合成的世界建设材料，本世消耗、轮回清空。' }))
+].map(([id, name, glyph, description]) => ({ id, name, glyph, color: '#a3cfc0', baseMax: Infinity, noProduction: true,
+  desc: description || (id === 'clearMarrow' ? '洗髓小界所得，用于渡劫弟子个人终极准备。' : id === 'worldSand' ? '护道小界所得，用于全宗集体渡劫。' : '天工坊合成的世界建设材料，本世消耗、轮回清空。') }))
 export const RESOURCES = [...insertAfter(CORE_RESOURCES, HUNT_RESOURCE_ANCHOR, HUNT_RESOURCES), ...WORLD_RESOURCES]
 
 export const RESOURCE_MAP = Object.fromEntries(RESOURCES.map((r) => [r.id, r]))
@@ -432,6 +436,6 @@ export const RESOURCE_GROUPS = [
   { id: 'materials', name: '加工材料', resources: ['plank', 'cutStone', 'paper', 'steel', 'arrayBase', 'runeStone', 'spiritMortar', 'ironMortar', 'mithril', 'arcaneGold', 'crystalSilver', 'spiritLiquid', 'crystal', 'immortalHerb'] },
   { id: 'crafted', name: '丹符器物', resources: ['pill', 'condensePill', 'nineTurnPill', 'talisman', 'spiritTalisman', 'artifact', 'spiritArtifact', 'spiritTreasure'] },
   { id: 'hunting', name: '猎杀物资', resources: ['beastHide', 'beastBone', 'spiritFur', 'innerCore', 'spiritCore', 'beastEssencePill', 'spiritMarrowPill', 'healingHerb', 'huntSupply', 'huntRecovery', 'huntCharm'] },
-  { id: 'worlds', name: '世界仙材', resources: ['heavenBrick', 'worldBeam', 'worldCore', 'clearMarrow', 'worldSand'] },
+  { id: 'worlds', name: '世界仙材', resources: ['heavenBrick', 'worldBeam', 'worldCore', 'clearMarrow', 'worldSand','veinEssence','ancientGinseng','thunderEssence','wisdomFruit','fortuneSeed','ginsengPill','tribulationPill'] },
   { id: 'energy', name: '灵子与灵能', resources: ['qiParticle', 'yangParticle', 'yinParticle', 'qiEnergy', 'immortalForce', 'ascensionSeal'] },
 ]

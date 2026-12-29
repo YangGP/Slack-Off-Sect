@@ -64,3 +64,43 @@ export function samsaraLifecycle({ ok, section }) {
   const roundTrip = parseImport(JSON.stringify(serialize(migrated)))
   ok('存档往返不重复迁移，永久金额与自动化保留', roundTrip.disciples.members[0].lifetimeCultivation === migrated.disciples.members[0].lifetimeCultivation && roundTrip.samsara.spent.eq('1.25') && roundTrip.dao.eq('2.5') && roundTrip.samsara.automation)
 }
+
+export function worldTraining({ ok, section }) {
+  section('小界师徒、分流与珍品')
+  const s = createInitialState(1000000), d = E.createDerived()
+  s.realm = 10
+  s.buildings.heavenWorkshop = { count: 1, on: true }
+  s.buildings.hut = { count: 10, on: true }
+  s.upgrades.worldVeinGuidance = true
+  s.upgrades.marrowSynthesis = true
+  s.worlds.spirit.level = s.worlds.marrow.level = 1
+  for (const id of ['qiEnergy', 'heavenBrick', 'arrayBase', 'worldBeam', 'mithril', 'clearMarrow', 'immortalHerb', 'ancientGinseng', 'veinEssence']) s.resources[id] = E.money(1000)
+  for (const realm of [6, 8, 7]) {
+    const m = newDisciple(s.disciples, 'triple')
+    Object.assign(m, { realm, loyalty: 1, talents: [], roleId: 'farmer' })
+    s.disciples.members.push(m)
+  }
+  recountDisciples(s.disciples)
+  E.recompute(s, d)
+  const [teacher, keeper, pupil] = s.disciples.members
+  E.stationDisciple(s, d, 'spirit', teacher.id)
+  E.stationDisciple(s, d, 'marrow', keeper.id)
+  for (const [id, value] of [['silverVein', 0.25], ['spiritRetreat', true], ['wisdomTree', null]]) {
+    E.buildWorldFacility(s, d, id)
+    if (value) E.configureWorldFacility(s, d, id, value)
+  }
+  E.changePupils(s, d, 'spirit', [pupil.id])
+  ok('驻守与随修占位，按实付分流生产', pupil.onMission && !pupil.roleId &&
+    d.worldPlan.training[pupil.id] === 0.35 && d.worldFlow.rates.mithril.times(3600).minus('6.6').abs().lt('1e-9'))
+  const plan = E.worldItemQuote(s, d, 'fortuneSeed')
+  ok('莲子合炼仅扣一次', E.makeWorldItem(s, d, 'fortuneSeed', plan.quote) && !E.makeWorldItem(s, d, 'fortuneSeed', plan.quote))
+  const seed = s.disciples.talentSeed
+  const item = E.worldItemQuote(s, d, 'fortuneSeed', pupil.id)
+  ok('预览不抽取，服用领悟一条', seed === s.disciples.talentSeed &&
+    E.useWorldItem(s, d, 'fortuneSeed', pupil.id, null, item.quote) && pupil.talents.length === 1)
+  const restored = parseImport(JSON.stringify(serialize(s)))
+  const student = restored.disciples.members.find(m => m.id === pupil.id)
+  ok('往返保留随修和天赋', student.onMission && student.talents.length === 1 && restored.worlds.spirit.pupils.length === 1)
+  E.stationDisciple(restored, E.createDerived(), 'spirit', null)
+  ok('召回师者归还原岗', !student.onMission && student.roleId === 'farmer')
+}

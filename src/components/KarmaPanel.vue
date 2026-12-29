@@ -13,7 +13,7 @@ import { state, derived, actions } from '@/game/store'
 import { fmt, fmtAmount, fmtFixed, fmtPercent } from '@/game/format'
 import { ZERO, money, moneyGte } from '@/game/decimal'
 import { KARMA_PERKS } from '@/data/karmaShop'
-import { DAO_GROUPS, DAO_PERKS, DAO_TREE, DAO_PERK_MAP, daoContributions } from '@/data/samsara'
+import { DAO_GROUPS, DAO_PERKS, DAO_TREE, DAO_PERK_MAP, daoContributions, energyDecayAtLevel } from '@/data/samsara'
 import { REALMS } from '@/data/realms'
 import { HERITAGE_TIERS } from '@/data/discipleProgression'
 import { daoPerkCost, daoReward, daoLevel, daoTreeDepth, bookPurchaseInfo, burnPreview, perkLevel, hasRebuildPlan as hasPlan, memorialUnlocked } from '@/game/engine'
@@ -24,16 +24,16 @@ const totalSpent = computed(() => money(state.karmaProgression?.totalSpent ?? ZE
 const rebirths = computed(() => rebirthCount(state))
 const treeDepth = computed(() => daoTreeDepth(state))
 const burnAfter = computed(() => burnPreview(state, derived))
-const ordinaryDaoPerks = DAO_PERKS.filter(meta => !DAO_TREE.includes(meta))
+const daoTreeIds = new Set(DAO_TREE.map(node => node.id))
+const ordinaryDaoPerks = DAO_PERKS.filter(meta => !daoTreeIds.has(meta.id))
 const daoRows = computed(() => ordinaryDaoPerks.map(meta => ({ meta, cost: daoPerkCost(state, meta.id), level: daoLevel(state, meta.id) })))
 const daoGroups = computed(() => DAO_GROUPS.map(group => ({ ...group, rows: daoRows.value.filter(row => row.meta.group === group.id) })).filter(group => group.rows.length))
 const perkGroup = id => ({ omenBell: '奇遇', openGates: '招募', travelPack: '起步', rosterUnsealed: '名录', wardSeal: '防灾', constructionLineage: '建设', artisanLegacy: '加工', powerCalibration: '供能', worldMaterialThrift: '小界', refinementInsight: '祭炼', archiveWorkflow: '知识' }[id] || '轮回与重建')
 /** 当前/下一级的数值效果；静态 desc 保留完整规则与满级上限。 */
 function levelEffect(meta, level) {
   const l = level
-  const pct = n => `${Math.round(n * 100)}%`
   switch (meta.id) {
-    case 'energyRetention': return `灵能自然逸散相对减少 ${15 * l}%`
+    case 'energyRetention': return `灵能自然逸散相对减少 ${fmtPercent(1 - energyDecayAtLevel(l) / energyDecayAtLevel(0))}`
     case 'cultivation': return `自然修炼速度 ×${(1 + 0.20 * l).toFixed(2)}`
     case 'breakthrough': return `普通突破失败率相对减少 ${3 * l}%（保留系数 ${(1 - 0.03 * l).toFixed(2)}）`
     case 'loyalty': return `自然成长与主动培养 ×${(1 + 0.20 * l).toFixed(2)}`

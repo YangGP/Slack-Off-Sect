@@ -231,7 +231,7 @@ export function newDisciple(data, spiritualRoot = null, { legacy = false, realm 
   const root = SPIRITUAL_ROOT_MAP[spiritualRoot] ? spiritualRoot : rollSpiritualRoot(() => rootRandom(data), legacy ? null : rootWeights)
   return { id, name: surnames[(id * 7) % surnames.length] + names[(id * 11) % names.length],
     realm: entryRealm, entryRealm, cultivation: 0, roleId: null, cooldown: 0,
-    residenceSeconds: 0, totalQiConsumed: ZERO, aidBonus: 0, focus: false,
+    residenceSeconds: 0, totalQiConsumed: ZERO, pendingTribulationRealm: 0, aidBonus: 0, focus: false,
     lifetimeCultivation: 0, loyalty: legacy ? 1 : realm > 0 ? Math.max(0.15, 0.6 - realm * 0.04) : 0.7,
     injury: 0, finalReady: false, collectiveAscended: false,
     spiritualRoot: root, entryRoot: root, peakProgress: 0, failCount: 0, pendingPill: 0,
@@ -311,6 +311,7 @@ export function normalizeDisciples(data, { preferMembers = false } = {}) {
         // 个人口粮累计是金额：损坏值回退 0，按 Decimal 归一化，不再截断到 MAX_SAFE_INTEGER。
         totalQiConsumed: moneyNonNegative(member.totalQiConsumed, ZERO),
         spiritualRoot, entryRoot,
+        pendingTribulationRealm: realm >= 7 && realm <= 9 && member.pendingTribulationRealm === realm + 1 ? realm + 1 : 0,
         aidBonus: Number.isFinite(member.aidBonus) ? Math.max(0, Math.min(0.2, member.aidBonus)) : 0,
         focus: member.focus === true,
         lifetimeCultivation: legacyGrowth ? legacyLifetime : Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, rawLifetime)),

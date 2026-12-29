@@ -114,6 +114,10 @@ try {
     state.stats.lifeInsight = E.ZERO
     state.resources.vow = E.money(10000)
     E.recompute(state, derived)
+    const locked = await renderToString(createSSRApp(App))
+    ok('未习得凝愿法时即使愿力充足也不提示证心', !locked.includes('已有愿力可证心'))
+    state.upgrades.vowPower = true
+    E.recompute(state, derived)
     const html = await renderToString(createSSRApp(App))
     // 说明在悬浮后才挂载；只检查默认可见的标签与收益，避免依赖标签间的HTML长度。
     const dom = new JSDOM(html)

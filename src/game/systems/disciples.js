@@ -46,7 +46,7 @@ export function setJob(state, derived, jobId, value) {
   const current = jobs[jobId] || 0
   let target = Math.max(0, Math.floor(value))
   const others = JOBS.reduce((sum, j) => (j.id === jobId ? sum : sum + (jobs[j.id] || 0)), 0)
-  const free = state.disciples.total - others
+  const free = state.disciples.total - others - state.disciples.members.filter(m => m.onMission).length
   target = Math.min(target, free)
   jobs[jobId] = target
   syncDisciples(state.disciples) // 人数操作在动作边界转换为个体分工
@@ -119,7 +119,8 @@ export function discipleBreakthroughPreview(state, member) {
   // 连续失败保底在最后判定，优先级最高。传承加点只按突破目标境界取最高已达档。
   const heritage = target >= 1 && target <= 10 ? effectiveHeritage(state, target) : { speed: 0, breakthrough: 0 }
   const failCount = Math.max(0, Math.floor(member.failCount || 0))
-  const legacyBase = realmBaseChance(target) * DISCIPLE_GROWTH.successFactor +
+  const guarded = member.pendingTribulationRealm === target && target >= 8 && target <= 10
+  const legacyBase = (guarded ? 0.05 : 0) + realmBaseChance(target) * DISCIPLE_GROWTH.successFactor +
     Math.max(0, state.realm - target) * DISCIPLE_GROWTH.guidance + talentBonus(member, 'breakthrough') +
     rootBreakthroughBonus(member) / 100 + (member.aidBonus || 0) + heritage.breakthrough + failCount * FAILURE_BONUS_PER_TRY
   const normal = Math.min(BREAKTHROUGH.chanceCap, Math.max(0, legacyBase))
@@ -127,7 +128,7 @@ export function discipleBreakthroughPreview(state, member) {
   const pity = persistencePity(daoLevel(state, 'persistence'))
   const pityReady = failCount >= pity - 1
   const chance = pityReady ? 1 : reduced
-  const lossRatio = accumulationLoss(daoLevel(state, 'accumulation'))
+  const lossRatio = accumulationLoss(daoLevel(state, 'accumulation')) * (guarded ? 0.75 : 1)
   const status = target >= REALMS.length ? '已至最高境界' : member.cooldown > 0 ? '突破调息中' :
     member.cultivation < required ? '修炼中' : target > state.realm ? '受宗门境界限制' : '待突破'
   return { target, required, cost, chance, normalChance: reduced, baseChance: normal, heritageBonus: heritage.breakthrough || 0,
@@ -175,10 +176,22 @@ function settleDiscipleBreakthrough(state, member, preview, random, heritageReco
   // 累计灵气消耗是金额：逐次精确累加，不做安全整数截断。
   member.totalQiConsumed = money(member.totalQiConsumed ?? ZERO).plus(preview.cost.qi ?? ZERO)
   // 本次尝试已结算，消耗待生效的个人护道（无论成败）。
+  member.pendingTribulationRealm = 0
   member.aidBonus = 0
   if (random() < preview.chance) {
     const targetRealm = member.realm + 1
     member.realm++
+    if (member.realm === 10 && member.onMission) {
+      for (const entry of Object.values(state.worlds)) {
+        const pupil = entry.pupils?.find(p => p.id === member.id)
+        if (!pupil) continue
+        entry.pupils.splice(entry.pupils.indexOf(pupil), 1)
+        member.roleId = pupil.returnJob
+        member.onMission = false
+        recountDisciples(state.disciples)
+        break
+      }
+    }
     member.cultivation = 0
     member.failCount = 0
     member.peakProgress = 0
@@ -202,7 +215,7 @@ function settleDiscipleBreakthrough(state, member, preview, random, heritageReco
     return true
   }
   // 首版只损失本境修为与材料，不引入个人死亡或永久停滞；20% 重修损失是自动重试的天然节流。
-  member.cultivation *= 1 - accumulationLoss(daoLevel(state, 'accumulation'))
+  member.cultivation *= 1 - preview.lossRatio
   member.failCount = Math.min(1000000, Math.max(0, Math.floor(member.failCount || 0)) + 1)
   member.cooldown = DISCIPLE_GROWTH.cooldown
   return false
@@ -455,20 +468,20 @@ export function discipleAutomationStep(state, derived, random = () => gameRandom
 }
 
 /** 真实自然修炼速率（含修行沃土与当前目标境界传承）；界面和培养边界共用。 */
-export function discipleCultivationRate(state, member) {
-  return cultivationRate(member) * discipleSpeed(state) *
+export function discipleCultivationRate(state, member, training) {
+  return (1 + (training?.[member.id] || 0)) * cultivationRate(member) * discipleSpeed(state) *
     (1 + effectiveHeritage(state, Math.min(10, (member?.realm || 0) + 1)).speed)
 }
 
 // 同一培养段内没有外部入库。上个处理点没有动作时，下一次可能的变化
 // 是某人同时修满且结束调息。已就绪但缺料者等下个经济段再检查。
-function nextBreakthroughDelay(state, derived) {
+function nextBreakthroughDelay(state, derived, training) {
   let delay = Infinity
   if (!state.settings.autoBreakthrough || !derived.autoDiscipleBreakthroughUnlocked) return delay
   for (const member of state.disciples.members) {
     if (!autoBreakthroughAllowed(state, derived, member)) continue
     const gap = cultivationRequired(member.realm) - member.cultivation
-    const wait = Math.max(member.cooldown, gap > 0 ? gap / discipleCultivationRate(state, member) : 0)
+    const wait = Math.max(member.cooldown, gap > 0 ? gap / discipleCultivationRate(state, member, training) : 0)
     if (wait > 0) delay = Math.min(delay, Math.ceil(wait - 1e-9))
   }
   return Math.max(1, delay)
@@ -479,7 +492,8 @@ export function advanceDiscipleGrowth(state, derived, seconds) {
   const speed = discipleSpeed(state), loyaltySpeed = loyaltyGrowthSpeed(state)
   const report = { washed: 0, fed: 0, success: 0, failed: 0, skipped: 0 }
   // B：速率逐人按当前目标境界的传承实时计算（突破后档位立刻变化）；实际修炼与切片共用同一速率。
-  const memberSpeed = member => speed * (1 + effectiveHeritage(state, Math.min(10, member.realm + 1)).speed)
+  const training = derived.worldPlan?.training
+  const memberSpeed = member => (1 + (training?.[member.id] || 0)) * speed * (1 + effectiveHeritage(state, Math.min(10, member.realm + 1)).speed)
   const auto = discipleAutomationActive(state, derived)
   // 在线 100ms 小步与离线 1s 步共用同一个可跨调用延续的自动相位：每累计满 1 秒处理一次。
   // 单次调用最多推进 64 个处理点（长离线仍为有界段）；超限后的剩余时间只保守修炼，不追补无限重试。
@@ -496,7 +510,7 @@ export function advanceDiscipleGrowth(state, derived, seconds) {
     for (const key of Object.keys(report)) report[key] += step[key] || 0
     if (remaining + epsilon < 1) break
     // 有人突破或消耗资源后，下一秒需要重新判断可用库存、传承、药力与重修。
-    delay = step.success || step.failed || step.washed || step.fed ? 1 : nextBreakthroughDelay(state, derived)
+    delay = step.success || step.failed || step.washed || step.fed ? 1 : nextBreakthroughDelay(state, derived, training)
   }
   if (remaining > epsilon) {
     for (const member of state.disciples.members) cultivateDisciple(member, remaining, memberSpeed(member), loyaltySpeed)

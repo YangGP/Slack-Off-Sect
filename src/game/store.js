@@ -39,6 +39,7 @@ export const derived = reactive(E.createDerived())
 
 /** 临时 UI 状态（不存档） */
 export const ui = reactive({
+  openWorldRoster: false,
   saveLoadError: '',
   saveRecoveryNotice: '',
   versionUpdate: '',
@@ -894,7 +895,7 @@ export const actions = {
     return true
   },
   samsara(name, ...args) {
-    const allowed = { buyDaoPerk: E.buyDaoPerk, openDaoShop: E.openDaoShop, cultivateLoyalty: E.cultivateLoyalty,
+    const allowed = { changePupils:E.changePupils, makeWorldItem:E.makeWorldItem, useWorldItem:E.useWorldItem, buyDaoPerk: E.buyDaoPerk, openDaoShop: E.openDaoShop, cultivateLoyalty: E.cultivateLoyalty,
       buyHeritageBook: E.buyHeritageBook, washMarrow: E.washMarrow,
       useCultivationItem: E.useCultivationItem, buildWorld: E.buildWorld, stationDisciple: E.stationDisciple,
       buildWorldFacility: E.buildWorldFacility, configureWorldFacility: E.configureWorldFacility,
@@ -1218,6 +1219,10 @@ export const actions = {
     state.ui.huntResourceVisibility[id] = visible
     saveNow()
     return true
+  },
+  openWorldRoster() {
+    ui.openWorldRoster = true
+    state.ui.tab = 'disciples'
   },
   setTab(tab) {
     if (tab === 'memorial' && !E.memorialUnlocked(state)) return

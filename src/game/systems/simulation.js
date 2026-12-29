@@ -17,11 +17,9 @@ import { recruitArrivals, autoAssignTalentJobs, discipleBreakthroughPreview } fr
 import { isLongOffline, offlineSegments, offlineSegmentCount, averageSeasonRatio, BUFF_BOUNDARY_EPS_MS } from './offlinePlan'
 import { MONEY_INFINITY, ZERO, moneyMax, moneyToRatio, requireFiniteMoney } from '../decimal'
 import { advanceDiscipleGrowth } from './disciples'
-import { SAMSARA, daoLevel, rememberDisciple } from '@/data/samsara'
+import { energyDecay, rememberDisciple } from '@/data/samsara'
 import { advanceWorlds, replenishChallenge, advanceRebuild } from './samsara'
 import { beginWorldSegment, endWorldSegment } from './worldRules'
-
-const energyDecay = state => Math.max(SAMSARA.qiDecayFloor, CONFIG.QI_ENERGY_DECAY * Math.pow(0.85, daoLevel(state, 'energyRetention')))
 
 export function checkAchievements(state, derived) {
   const newly = []

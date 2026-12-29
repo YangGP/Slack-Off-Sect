@@ -1,4 +1,5 @@
 <script setup>
+import WorldItems from './WorldItems.vue'
 import { computed } from 'vue'
 import { state, derived, actions } from '@/game/store'
 import { JOBS } from '@/data/jobs'
@@ -34,11 +35,13 @@ const peakPercent = computed(() => Math.min(1, Math.max(0, Number(props.member.p
   <aside class="disciple-detail" aria-label="弟子个人详情" tabindex="-1">
     <div class="detail-heading"><strong>{{ member.name }}</strong><span v-if="member.focus" class="good small">重点弟子</span></div>
     <p class="small dim">#{{ member.id }} · {{ REALMS[member.realm].name }} · {{ member.root?.name || '三灵根' }}</p>
+    <WorldItems :key="member.id" :member="member" />
+    <p v-if="member.pendingTribulationRealm" class="good small">护劫丹已预付 · 下次冲击{{ REALMS[member.pendingTribulationRealm].name }}时消耗，含自动突破</p>
     <p class="small dim">入宗境界 {{ REALMS[member.entryRealm ?? 0].name }} · 原始灵根 {{ rootName(member.entryRoot ?? member.spiritualRoot) }} · 当前灵根 {{ rootName(member.spiritualRoot) }}（原始灵根快照不随洗髓改写）</p>
     <section class="detail-section">
       <strong class="small">分工与天赋</strong>
       <StableSelect :key="member.id" :model-value="member.roleId || 'idle'" label="当前弟子岗位" :options="roles" :disabled="!!member.onMission" @update:model-value="actions.assignDisciples([member.id], $event === 'idle' ? null : $event)" />
-      <p v-if="member.onMission" class="small dim">世界驻守中，暂不能改派岗位。</p>
+      <p v-if="member.onMission" class="small dim">{{ member.assignment }}中，暂不能改派岗位。</p>
       <p class="small dim">岗位系数 ×{{ member.jobFactor.toFixed(2) }} · 口粮 {{ fmtRate(money(member.upkeep).negated()) }}</p>
       <p v-if="member.realm > state.realm" class="small dim">个人境界保留，岗位与口粮暂按宗门境界计算。</p>
       <p v-if="!member.talentRows.length" class="small dim">无天赋</p>
@@ -68,7 +71,7 @@ const peakPercent = computed(() => Math.min(1, Math.max(0, Number(props.member.p
           <button v-if="derived.discipleTrainingUnlocked" class="btn" :disabled="member.aid.pending || !member.aid.affordable" @click="actions.applyDiscipleAid([member.id])">{{ member.aid.pending ? '已护道' : '个人护道' }}</button>
         </div>
         <p v-if="derived.discipleTrainingUnlocked" class="small dim">护道：{{ costText(member.aid.cost) }} · 成功率 +{{ fmt(member.aid.bonus * 100) }} 个百分点，作用于下一次突破。</p>
-        <p class="small dim">失败扣料、损失 {{ Math.round(member.preview.lossRatio * 100) }}% 本境修为，并调息60秒；失败次数与已用护道不退还。</p>
+        <p class="small dim">失败扣料、损失 {{ fmt(member.preview.lossRatio * 100) }}% 本境修为，并调息60秒；失败次数与已用护道不退还。</p>
       </template>
     </section>
     <section class="detail-section">

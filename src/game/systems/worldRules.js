@@ -1,6 +1,6 @@
-import { WORLD_DEFS, worldNeedsMet, SAMSARA, daoLevel } from '@/data/samsara'
-import { WORLD_FACILITIES, WORLD_FACILITY_MAP, WORLD_LIVING_TARGETS } from '@/data/worldFacilities'
-import { CONFIG } from '@/data/config'
+import { talentBonus } from '@/data/talents'
+import { WORLD_DEFS, worldNeedsMet, energyDecay } from '@/data/samsara'
+import { schoolActive, WORLD_FACILITIES, WORLD_FACILITY_MAP, WORLD_LIVING_TARGETS } from '@/data/worldFacilities'
 import { MONEY_INFINITY, ONE, ZERO, money, moneyMax, moneyMin, moneyToRatio } from '../decimal'
 import { processingPlan } from './craftingRules'
 import { setResourceValue } from '../resourceObservation'
@@ -11,7 +11,7 @@ export const worldSegment = state => segments.get(state)
 
 export function facilityRunning(state, id) {
   const f = WORLD_FACILITY_MAP[id], e = state.worlds?.[f?.world]?.facilities?.[id]
-  return !!(f && e?.built && state.upgrades[f.research] && worldNeedsMet(state, f.world) && (f.branch ? e.share > 0 : e.on))
+  return !!(f && state.worlds[f.world]?.level && e?.built && state.upgrades[f.research] && worldNeedsMet(state, f.world) && (f.branch ? e.share > 0 : e.on))
 }
 
 /** 地面先付；灵能同时满足长段闭式衰减下的非负约束，不把整段毛产量先借给世界。 */
@@ -20,13 +20,43 @@ function availableAfterGround(state, derived, res, seconds) {
   const net = (derived.rates[res] ?? ZERO).plus(derived.expense[res] ?? ZERO)
   let available = moneyMax(ZERO, stock.plus(net.times(seconds)))
   if (res === 'qiEnergy') {
-    const decay = Math.max(SAMSARA.qiDecayFloor, CONFIG.QI_ENERGY_DECAY * Math.pow(0.85, daoLevel(state, 'energyRetention')))
+    const decay = energyDecay(state)
     const lambda = -Math.log(1 - decay), remain = Math.exp(-lambda * seconds)
     const equivalent = net.plus(stock.times(lambda * remain / Math.max(1e-300, 1 - remain))).times(seconds)
     available = moneyMin(available, moneyMax(ZERO, equivalent))
   }
   const cap = derived.max[res] ?? MONEY_INFINITY
   return moneyMin(available, moneyMax(stock, cap))
+}
+
+export function teachingBonus(master) {
+  return Math.min(0.5, 0.25 + 0.1 * (master.loyalty ?? 1) + 0.15 * talentBonus(master, 'job', 'scholar'))
+}
+
+export function stewardBonus(member, world, job) {
+  const rank = Math.min(3, Math.max(0, member.realm - world.safe))
+  return Math.min(0.5, 0.1 * (member.loyalty ?? 1) + 0.05 * rank + 0.3 * talentBonus(member, 'job', job))
+}
+
+function planProducts(state, row, member) {
+  row.products = {}
+  row.converted = {}
+  for (const [id, amount] of Object.entries(row.branches)) {
+    const f = WORLD_FACILITY_MAP[id]
+    if (!f.product || !amount.gt(0)) continue
+    const bonus = stewardBonus(member, row.world, f.job)
+    const gross = amount.times(f.yield).div(f.unit).times(ONE.plus(bonus))
+    const herb = f.product === 'immortalHerb'
+    const refine = f.job === 'miner' || herb
+    const used = refine && facilityRunning(state, herb ? 'ancientNursery' : 'veinExtractor') ? gross.div(4) : ZERO
+    row.products[f.product] = gross.minus(used)
+    if (used.gt(0)) {
+      row.converted[f.product] = used
+      const rare = herb ? 'ancientGinseng' : 'veinEssence'
+      const divisor = herb ? 18 : f.product === 'mithril' ? 36 : 72
+      row.products[rare] = (row.products[rare] ?? ZERO).plus(used.div(divisor))
+    }
+  }
 }
 
 function worldBase(state, seconds) {
@@ -89,17 +119,25 @@ export function planWorlds(state, derived, seconds = 1) {
   for (const f of WORLD_FACILITIES.filter(f => f.branch)) {
     const row = plan.rows.find(r => r.world.id === f.world)
     const settings = state.worlds?.[f.world]?.facilities?.[f.id]
-    const target = f.id === 'spiritHub' ? needsCondensationCooling
+    const target = f.product ? true
+      : f.id === 'energyResonance' ? derived.rates.qiEnergy?.gt(0) && state.buildings.annihilationFurnace?.on
+      : f.id === 'spiritHub' ? needsCondensationCooling
       : f.id === 'marrowFurnace' ? positiveWork(settings?.recipe)
         : f.id === 'boundaryStele' ? plan.rows.some(r => r.brick.gt(0) && r.duration > 0)
           : WORLD_LIVING_TARGETS.some(id => (derived.expenseSources.qiEnergy || []).some(e => e.id === id && e.value.lt(0)))
     const amount = row && target && facilityRunning(state, f.id) ? row.gross.times(settings.share) : ZERO
     const hourly = amount.times(3600).div(dt)
     const limit = state.upgrades[f.technique] ? f.improved : f.limit
-    const effect = amount.gt(0) ? money(limit).times(hourly).div(hourly.plus(f.q50)).toNumber() : 0
+    let effect = !f.product && amount.gt(0) ? money(limit).times(hourly).div(hourly.plus(f.q50)).toNumber() : 0
+    if (f.id === 'energyResonance' && effect) {
+      const master = state.disciples.members.find(m => m.id === row.memberId)
+      effect = Math.min(0.18, effect * (1 + 0.2 * talentBonus(master, 'job', 'farmer')))
+      support.energyResonance = effect
+    }
     branches[f.id] = { amount, effect, world: f.world, recipe: settings?.recipe || null,
-      reason: !facilityRunning(state, f.id) ? '支援关闭' : !row || !row.gross.gt(0) ? '驻守或供给不足'
-        : !target ? '没有需要支援的配方' : '支援就绪' }
+      reason: !facilityRunning(state, f.id) ? '支援关闭' : !row || !row.grossBase.gt(0) ? '驻守或供给不足'
+        : !row.gross.gt(0) ? '主产已满仓'
+        : !target ? (f.id === 'energyResonance' ? '湮灭炉未运行' : '没有需要支援的配方') : f.product ? '采集中' : '支援就绪' }
     if (f.id === 'spiritHub') support.condensationCoolingDiscount = effect
     if (f.id === 'marrowFurnace') { support.alchemySpeed = effect; support.alchemyRecipe = settings?.recipe }
     if (f.id === 'boundaryStele') support.worldBrickDiscount = effect
@@ -112,6 +150,7 @@ export function planWorlds(state, derived, seconds = 1) {
 export function finishWorldPlan(state, derived, preview) {
   const result = productionBudget(state, derived, preview.seconds, preview.base, preview.support)
   result.branches = preview.branches
+  result.training = {}
   for (const row of result.rows) {
     let diverted = ZERO
     for (const [id, branch] of Object.entries(preview.branches)) if (branch.world === row.world.id) {
@@ -119,6 +158,15 @@ export function finishWorldPlan(state, derived, preview) {
       const fraction = preview.rows.find(r => r.world.id === row.world.id)?.gross
       const amount = fraction?.gt(0) ? branch.amount.times(moneyMin(ONE, row.gross.div(fraction))) : ZERO
       row.branches[id] = amount; diverted = diverted.plus(amount)
+    }
+    const master = state.disciples.members.find(m => m.id === row.memberId)
+    planProducts(state, row, master)
+    const pupils = state.worlds[row.world.id].pupils
+    if (pupils?.length && schoolActive(state, row.world.id)) {
+      const uptime = result.supply * row.duration / preview.seconds
+      const bonus = teachingBonus(master)
+      result.training[master.id] = 0.1 * uptime
+      for (const pupil of pupils) result.training[pupil.id] = bonus * uptime
     }
     row.net = moneyMax(ZERO, row.gross.minus(diverted))
   }
@@ -129,6 +177,11 @@ export function attachWorldPlan(derived, plan, charge = true) {
   derived.worldPlan = plan
   const rates = {}, sources = {}, expenses = {}
   for (const row of plan.rows) {
+    for (const [id, amount] of Object.entries(row.products)) {
+      rates[id] = amount.div(plan.seconds)
+      derived.net[id] = (derived.net[id] ?? ZERO).plus(rates[id])
+      sources[id] = [{ kind:'world', id:row.world.id, label:row.world.name, value:rates[id] }]
+    }
     rates[row.world.out] = row.net.div(plan.seconds)
     derived.net[row.world.out] = (derived.net[row.world.out] ?? ZERO).plus(rates[row.world.out])
     sources[row.world.out] = [{ kind: 'world', id: row.world.id, label: row.world.name, value: rates[row.world.out] }]

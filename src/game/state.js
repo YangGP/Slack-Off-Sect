@@ -2,6 +2,7 @@ import { withResourceAction, replaceResourceValues, setResourceValue } from './r
 import { SAVE_VERSION, assertSaveShape, validateState } from './saveSchema'
 import { gameNow, resetRuntimeCounters } from './context'
 import { RESOURCES } from '@/data/resources'
+import { schoolActive, schoolCapacity } from '@/data/worldFacilities'
 import { JOBS } from '@/data/jobs'
 import { DEFAULT_QUICK_CRAFTS, DEFAULT_CRAFT_RESERVES } from '@/data/crafts'
 import { defaultModules } from '@/data/modules'
@@ -219,10 +220,27 @@ export function normalizeState(state, { now = Date.now(), preferMembers = false 
   const normalized = validateState(migrateState(decoded, fresh, { preferMembers }), fresh)
   // 成员占用等属于运行时字段：读档后按活动任务重新标记（仅启用的模块）。
   rehydrateModules(normalized)
+  const hunting = new Set(Object.values(normalized.hunting?.missions || {})
+    .filter(m => m.status === 'active').flatMap(m => m.snapshots.map(s => s.id)))
+  // 模块恢复时可能已经标记了旧名单，按猎杀、主驻守、随修的优先级统一重建。
+  for (const member of normalized.disciples.members) member.onMission = hunting.has(member.id)
   for (const entry of Object.values(normalized.worlds)) {
     const member = normalized.disciples.members.find(m => m.id === entry.memberId)
-    if (member && entry.level > 0) { member.onMission = true; member.roleId = null }
+    if (member && entry.level > 0 && !hunting.has(member.id)) { member.onMission = true; member.roleId = null }
     else entry.memberId = null
+  }
+  for (const [id, entry] of Object.entries(normalized.worlds)) {
+    const saved = entry.pupils
+    entry.pupils = []
+    if (!entry.memberId || !schoolActive(normalized, id)) continue
+    for (const p of saved) {
+      if (entry.pupils.length >= schoolCapacity(entry)) break
+      const m = normalized.disciples.members.find(m => m.id === p?.id)
+      if (!m || m.onMission || m.realm >= 10 || hunting.has(m.id)) continue
+      m.onMission = true
+      m.roleId = null
+      entry.pupils.push({ id:m.id, returnJob:JOBS.some(j => j.id === p.returnJob) ? p.returnJob : null })
+    }
   }
   for (const id of Object.keys(normalized.disciples.jobs)) normalized.disciples.jobs[id] = 0
   for (const member of normalized.disciples.members) if (member.roleId) normalized.disciples.jobs[member.roleId]++

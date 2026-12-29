@@ -1,5 +1,5 @@
 import { planWorlds, finishWorldPlan, worldSegment } from './worldRules'
-import { WORLD_FACILITY_MAP } from '@/data/worldFacilities'
+import { schoolActive, schoolCapacity, WORLD_FACILITY_MAP } from '@/data/worldFacilities'
 import { SAMSARA, DAO_PERK_MAP, WORLD_MAP, FINAL_PREPARATION_COST, loyaltyCost, daoLevel, daoReward, loyaltyGrowthSpeed, rememberDisciple } from '@/data/samsara'
 import { karmaShopBonuses, perkLevel, rebuildUnlocked } from './karmaShop'
 import { newDisciple, recountDisciples } from '@/data/disciples'
@@ -108,13 +108,56 @@ export function buildWorld(state, derived, id, capacity = false) {
   recompute(state, derived)
   return true
 }
+export function canStudy(state, id, member) {
+  const entry = state.worlds[id]
+  return !!(entry?.memberId && worldUnlocked(state, id) && schoolActive(state, id) &&
+    member && !member.onMission && !(member.injury > 0) && member.realm < 10 &&
+    entry.pupils.length < schoolCapacity(entry))
+}
+
+function releasePupils(state, entry, ids = null) {
+  entry.pupils = entry.pupils.filter(p => {
+    if (ids && !ids.has(p.id)) return true
+    const m = state.disciples.members.find(m => m.id === p.id)
+    if (m) {
+      m.onMission = false
+      m.roleId = JOBS.some(j => j.id === p.returnJob) ? p.returnJob : null
+    }
+    return false
+  })
+}
+
+export function changePupils(state, derived, id, ids, recall = false) {
+  if (typeof recall !== 'boolean' || !Object.hasOwn(WORLD_MAP, id) || !Array.isArray(ids) || !ids.length) return false
+  const entry = state.worlds[id], selected = new Set(ids)
+  if (recall) {
+    if (![...selected].every(key => entry.pupils.some(p => p.id === key))) return false
+    releasePupils(state, entry, selected)
+  } else {
+    const members = state.disciples.members.filter(m => selected.has(m.id))
+    if (members.length !== selected.size || members.length + entry.pupils.length > schoolCapacity(entry) ||
+      !members.every(m => canStudy(state, id, m))) return false
+    for (const m of members) {
+      entry.pupils.push({ id:m.id, returnJob:m.roleId })
+      m.roleId = null
+      m.onMission = true
+    }
+  }
+  recountDisciples(state.disciples)
+  recompute(state, derived)
+  return true
+}
+
 export function stationDisciple(state, derived, id, memberId) {
+  if (!Object.hasOwn(WORLD_MAP, id)) return false
   const entry = state.worlds[id]
   if (!entry) return false
   const current = state.disciples.members.find(m => m.id === entry.memberId)
   const member = memberId == null ? null : state.disciples.members.find(m => m.id === memberId)
+  if (memberId == null && !current) return false
   if (memberId != null && (!member || member.onMission || !entry.level || !worldUnlocked(state, id))) return false
   if (current) {
+    releasePupils(state, entry)
     current.onMission = false
     current.roleId = JOBS.some(j => j.id === entry.returnJob) ? entry.returnJob : null
   }
@@ -153,8 +196,10 @@ export function advanceWorlds(state, derived, seconds) {
     // 单独调用世界推进没有加工结算，未使用的工业分流直接回到主库存。
     let gain = row.net
     if (!frame) for (const id of ['spiritHub', 'marrowFurnace']) gain = gain.plus(row.branches[id] || ZERO)
+    for (const [id, amount] of Object.entries(row.products)) addResource(state, id, amount, derived.max[id])
     addResource(state, w.out, gain, derived.max[w.out])
     if (row.hazard > 0 && entry.riskBudget <= 0) {
+      releasePupils(state, entry)
       rememberDisciple(state, member, '殒命·驻守')
       state.disciples.members = state.disciples.members.filter(m => m.id !== member.id)
       entry.memberId = null; entry.returnJob = null
@@ -175,7 +220,8 @@ export function worldFacilityCost(state, id) {
 export function worldFacilityUnlocked(state, id) {
   if (!Object.hasOwn(WORLD_FACILITY_MAP, id)) return false
   const f = WORLD_FACILITY_MAP[id]
-  return !!f && worldUnlocked(state, f.world) && state.worlds[f.world].level > 0 && state.upgrades[f.research] === true
+  return !!f && worldUnlocked(state, f.world) && state.worlds[f.world].level > 0 && state.upgrades[f.research] === true &&
+    (!f.requires || f.requires.some(key => state.worlds[f.world].facilities[key]?.built))
 }
 export function buildWorldFacility(state, derived, id) {
   const f = WORLD_FACILITY_MAP[id]
@@ -191,7 +237,7 @@ export function configureWorldFacility(state, derived, id, value) {
   const f = WORLD_FACILITY_MAP[id]
   if (!worldFacilityUnlocked(state, id)) return false
   const facilities = state.worlds[f.world].facilities, e = facilities[id]
-  if (!e.built) return false
+  if (!e.built || f.workshop) return false
   if (f.id === 'marrowFurnace' && (value === null || ['condensePill', 'refineNineTurnPill'].includes(value))) e.recipe = value
   else if (f.branch) {
     if (![0, 0.25, 0.5].includes(value)) return false
@@ -200,6 +246,7 @@ export function configureWorldFacility(state, derived, id, value) {
     e.share = value
   } else {
     if (typeof value !== 'boolean') return false
+    if (!value && f.school) releasePupils(state, state.worlds[f.world])
     e.on = value
   }
   recompute(state, derived); return true

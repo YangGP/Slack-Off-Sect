@@ -16,7 +16,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_REWARD } from '../src/data/achievements.js'
 import { EVENTS, EVENT_LEVELS, getEventLevel } from '../src/data/events.js'
 import { PROCESSING_STATIONS, PROCESSING_STATION_MAP, RECIPE_STATIONS } from '../src/data/industry.js'
 import { PRODUCTION_STAGES } from '../src/data/productionStages.js'
-import { WORLD_FACILITIES, WORLD_FACILITY_MAP } from '../src/data/worldFacilities.js'
+import { WORLD_RECIPES, WORLD_FACILITIES, WORLD_FACILITY_MAP } from '../src/data/worldFacilities.js'
 import { WORLD_MAP, DAO_PERKS, DAO_PERK_MAP } from '../src/data/samsara.js'
 import { KARMA_PERKS, KARMA_PERK_MAP } from '../src/data/karmaShop.js'
 import { DISCIPLE_GROWTH, CULTIVATION_ITEMS, DISCIPLE_AIDS, SPIRITUAL_ROOTS } from '../src/data/disciples.js'
@@ -301,6 +301,10 @@ emit('| 设施 | id | 世界 | 建设材料 | 作用与代价 | 前置研究 |')
 emit('| --- | --- | --- | --- | --- | --- |')
 for (const f of WORLD_FACILITIES) emit(`| ${f.name} | \`${f.id}\` | ${WORLD_MAP[f.world].name} | ${cost(f.cost)} | ${f.desc} | ${uname(f.research)}，本界采集点≥1 |`)
 emit('\n分流取0／25%／50%预算，同界合计最多50%；实际流量由当段可支付产出及真实目标确定，不从库存抽取。新设施默认关闭，本世重置。\n')
+emit('### 小界合炼\n')
+emit('| 成品 | 设施 | 每份用料 | 用途 |')
+emit('| --- | --- | --- | --- |')
+for (const [id, r] of Object.entries(WORLD_RECIPES)) emit('| ' + res(id) + ' | ' + WORLD_FACILITY_MAP[r.facility].name + ' | ' + cost(r.cost) + ' | ' + r.desc + ' |')
 emit('\n## 弟子成长与传承\n')
 emit('成长公式、边界与旧档迁移见 [DISCIPLE-PROGRESSION](DISCIPLE-PROGRESSION.md)，跨系统规则见 [DESIGN §8.5](DESIGN.md#85-弟子成长传承道果与仙途商店)。下列全部为首轮试调值，未经整局校准。\n')
 emit('### 境界权重、贡献与基础时长\n')

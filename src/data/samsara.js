@@ -1,4 +1,5 @@
 import { ZERO, money, moneyNonNegative } from '../game/decimal.js'
+import { CONFIG } from './config.js'
 import { normalizeWorldFacilities } from './worldFacilities.js'
 import { SAMSARA, BOOK_MAX_LEVEL, BOOK_FLOOR_TIERS, HERITAGE_TIERS, RETIRED_PERK_REFUNDS, retiredPerkRefund, contributionBase, effectiveContribution, clampUnit, currentLifeNumber } from './discipleProgression.js'
 
@@ -121,10 +122,14 @@ export function createSamsara() {
     perkMigration: 1 }
 }
 export function createWorlds() {
-  return Object.fromEntries(WORLD_DEFS.map(w => [w.id, { level: 0, capacity: 0, memberId: null, returnJob: null, exposure: 0, riskBudget: 1, facilities: normalizeWorldFacilities(null, w.id) }]))
+  return Object.fromEntries(WORLD_DEFS.map(w => [w.id, { level: 0, capacity: 0, pupils: [], memberId: null, returnJob: null, exposure: 0, riskBudget: 1, facilities: normalizeWorldFacilities(null, w.id) }]))
 }
 export function createChallenge() { return { active: false, target: 0, protection: 0, completed: false } }
 export function daoLevel(state, id) { return count(state.samsara?.levels?.[id], DAO_PERK_MAP[id]?.max || 0) }
+export function energyDecayAtLevel(level) {
+  return Math.max(SAMSARA.qiDecayFloor, CONFIG.QI_ENERGY_DECAY * Math.pow(0.85, level))
+}
+export function energyDecay(state) { return energyDecayAtLevel(daoLevel(state, 'energyRetention')) }
 export function invitationCapacity(state) { return SAMSARA.invitationMax + daoLevel(state, 'invitationReserve') }
 export function huntInjurySeconds(state) { return SAMSARA.injurySeconds * (1 - 0.05 * daoLevel(state, 'peacefulRecovery')) }
 /** D.1 修行沃土：每级增加 0.20 倍基础速度。 */
@@ -203,7 +208,7 @@ export function normalizeWorlds(raw, members) {
     const r = raw?.[w.id]
     if (!r || typeof r !== 'object') continue
     const memberId = members.some(m => m.id === r.memberId) && !used.has(r.memberId) ? r.memberId : null
-    result[w.id] = { level: count(r.level, 1000), capacity: count(r.capacity, 1000), memberId, facilities: normalizeWorldFacilities(r.facilities, w.id),
+    result[w.id] = { pupils: Array.isArray(r.pupils) ? r.pupils : [], level: count(r.level, 1000), capacity: count(r.capacity, 1000), memberId, facilities: normalizeWorldFacilities(r.facilities, w.id),
       returnJob: typeof r.returnJob === 'string' ? r.returnJob : null, exposure: finite(r.exposure), riskBudget: Number.isFinite(r.riskBudget) ? Math.max(0, r.riskBudget) : 1 }
     if (memberId) used.add(memberId)
   }

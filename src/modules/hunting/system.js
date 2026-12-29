@@ -238,7 +238,9 @@ export function rehydrateHuntOccupancy(state) {
   const byId = new Map((state.disciples?.members || []).map(m => [m.id, m]))
   hunting.settings.teamIds = hunting.settings.teamIds.filter(id => byId.has(id))
   // 只清洗成员关联，不发奖、不抽随机数；正式加载或推进前再迁移。
-  for (const member of state.disciples?.members || []) member.onMission = false
+  const assigned = new Set(Object.values(state.worlds || {}).flatMap(w =>
+    [w.memberId, ...(w.pupils || []).map(p => p?.id)]))
+  for (const member of byId.values()) member.onMission = assigned.has(member.id)
   for (const mission of Object.values(hunting.missions)) {
     mission.snapshots = mission.snapshots.filter(snap => byId.has(snap.id))
     if (!mission.snapshots.length) delete hunting.missions[mission.id]
@@ -776,10 +778,9 @@ export function deactivateHunting(state) {
   hunting.settings.autoRepeat = false
   hunting.settings.elapsedSeconds = 0
   for (const member of state.disciples?.members || []) {
-    member.onMission = false
     // 执符使为猎杀与外交共用：外交仍启用时保留岗位，避免读档清空共享供给。
     if (member.roleId === 'huntPlanner' && !isModuleEnabled(state, 'diplomacy')) member.roleId = null
   }
-  recount(state)
   rehydrateHuntOccupancy(state)
+  recount(state)
 }
