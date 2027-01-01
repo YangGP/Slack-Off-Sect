@@ -218,7 +218,7 @@ export function runArchitectureChecks() {
     Object.assign(seed.resources, { qi: E.money(1000), wood: E.money('175.12') })
     seed.arrivalTimer = 14
     seed.autoCraft.sawPlank = true
-    seed.craftTimers.sawPlank = { t: 0.5, made: 0 }
+    seed.craftTimers.sawPlank = { wait: 1, made: 0 }
     markAchievements(seed)
     const state = normalizeState(seed), derived = E.createDerived()
     let expectedPlankYield

@@ -1,4 +1,5 @@
 import { normalizeState } from '../../src/game/state.js'
+import { restoreSave, serialize } from '../../src/game/save.js'
 import * as E from '../engine-fixture.mjs'
 import { RESOURCES } from '../../src/data/resources.js'
 import { BUILDINGS, BUILDING_MAP } from '../../src/data/buildings.js'
@@ -58,6 +59,36 @@ export function buildingMaintenanceCompatibility({ ok, section }) {
   const again = normalizeState(JSON.parse(JSON.stringify(state)))
   ok('重复读档保持建筑数量与启停状态', [...free, ...powered].every(id =>
     again.buildings[id].count === 2 && again.buildings[id].on === state.buildings[id].on))
+}
+
+export function housingKarma({ ok, section }) {
+  section('精舍扩建、招募结算和旧居拆除')
+  const { state: s, derived: d } = newGame()
+  s.realm = 5
+  s.buildings = { hut: { count: 2 }, logHouse: { count: 11 }, granary: { count: 20 }, warehouse: { count: 50 } }
+  Object.assign(s.upgrades, { homePlanning: true, buildingCode: true, spiritMortarArt: true })
+  s.disciples.total = 70
+  s.resources.qi = E.money(15000)
+  Object.assign(s.resources, E.buildingCost(s, 'mansion'))
+  E.recompute(s, d)
+  ok('元婴可建精舍，空房不产生仙缘', E.buyBuilding(s, d, 'mansion') === 1 &&
+    d.maxDisciples === 80 && E.reincarnationGain(s, d).isZero())
+  s.realm = 6
+  E.tick(s, d, 15, { events: false })
+  ok('首位新弟子贡献一点', E.reincarnationGain(s, d).eq(1))
+  E.simulateOffline(s, d, 150)
+  ok('离线招满后按实际人数预览，未重开不入账', s.disciples.total === 80 &&
+    E.reincarnationGain(s, d).eq(10) && s.karma.isZero())
+
+  const save = serialize(s)
+  delete save.buildings.mansion.legacyHomeCount
+  const old = restoreSave(save, { allowRecovery: false })
+  Object.assign(old.resources, E.buildingCost(old, 'mansion'))
+  ok('旧档保留原有住额并能扩建', E.buyBuilding(old, d, 'mansion') === 1 && d.maxDisciples === 90)
+  const mixed = restoreSave(serialize(old), { allowRecovery: false })
+  ok('重读后混拆按各自材料返半', E.sellBuilding(mixed, d, 'mansion', 2) === 2 &&
+    mixed.resources.ironMortar.eq(4) && mixed.resources.spiritMortar.eq('25.6') &&
+    mixed.buildings.mansion.legacyHomeCount === 0)
 }
 
 export function spiritQuarryInfusion({ ok, section }) {

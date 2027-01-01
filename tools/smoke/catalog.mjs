@@ -12,6 +12,7 @@ import { CULTIVATION_ITEMS } from '../../src/data/disciples.js'
 import { ACHIEVEMENTS } from '../../src/data/achievements.js'
 import { EVENTS } from '../../src/data/events.js'
 import { REALMS } from '../../src/data/realms.js'
+import { WORLD_FACILITIES, WORLD_RECIPES } from '../../src/data/worldFacilities.js'
 import { WORLD_DEFS } from '../../src/data/samsara.js'
 import { newGame } from './fixtures.mjs'
 
@@ -273,6 +274,17 @@ export function resourceSourcesAndSinks({ ok, section }) {
     for (const world of WORLD_DEFS) {
       sourced.add(world.out)
       for (const res of Object.keys(world.cost)) sunk.add(res)
+    }
+    for (const f of WORLD_FACILITIES) {
+      if (f.product) sourced.add(f.product)
+      for (const key of Object.keys(f.cost)) sunk.add(key)
+    }
+    sourced.add('veinEssence')
+    sourced.add('ancientGinseng')
+    for (const [id, recipe] of Object.entries(WORLD_RECIPES)) {
+      sourced.add(id)
+      sunk.add(id) // 手动用于个人培养
+      for (const key of Object.keys(recipe.cost)) sunk.add(key)
     }
     for (const { id } of CULTIVATION_ITEMS) sunk.add(id)
     for (const res of ['huntSupply', 'huntRecovery', 'huntCharm', 'clearMarrow', 'worldSand', 'heavenBrick']) sunk.add(res)

@@ -176,22 +176,25 @@ const CORE_BUILDINGS = [
     name: '精舍',
     glyph: '舍',
     group: 'home',
-    cost: { ironMortar: 8, wood: 1000, plank: 10, arrayBase: 4 },
+    // 用元婴可制的混灵土，后续扩建随灵木仓容推进。
+    cost: { spiritMortar: 32, wood: 20000, plank: 10, arrayBase: 4 },
+    legacyHomeCost: { ironMortar: 8, wood: 1000, plank: 10, arrayBase: 4 },
     priceRatio: 1.6,
-    desc: '玄铁混灵土筑舍、灵纹引气，十名弟子各有静修之处。',
+    desc: '混灵土筑基，灵木架梁，可容十名弟子。扩建时留意灵木仓容。',
     effects: { maxDisciples: 10, storage: { qi: 400, wood: 200 }, habitability: 4 },
     // 持续供能（变更 4，占位数值待测）：住房与定额仓储保留，主动收益随供能缩放；灵能档 ×powerMult。
     upkeepQi: 0.3, upkeepEnergy: 0.003, powerMult: 1.6,
-    needs: { building: { id: 'logHouse', count: 1 }, upgrades: ['buildingCode'] },
+    needs: { realm: 5, building: { id: 'logHouse', count: 1 }, upgrades: ['buildingCode', 'spiritMortarArt'] },
   },
   {
     id: 'caveDwelling',
     name: '洞府',
     glyph: '洞',
     group: 'home',
-    cost: { ironMortar: 20, arcaneGold: 6, plank: 20, crystal: 30, artifact: 15 },
+    cost: { rock: 160000, ironMortar: 20, arcaneGold: 6, plank: 20, crystal: 30, artifact: 15 },
+    legacyHomeCost: { ironMortar: 20, arcaneGold: 6, plank: 20, crystal: 30, artifact: 15 },
     priceRatio: 1.7,
-    desc: '玄铁混灵土固壁、玄金储灵，凿山为府，聚灵成池。二十四名弟子分室静修，吐纳有得。',
+    desc: '矿石垒壁，玄金储灵，二十四名弟子分室静修。扩建时留意矿石仓容。',
     effects: { maxDisciples: 24, storage: { qi: 3000, wood: 1200 }, habitability: 6 },
     upkeepQi: 0.6, upkeepEnergy: 0.006, powerMult: 1.6,
     // 造价含玄金（来源《玄金熔炼》= realm 8），定为合体档，避免过早依赖玄金（见 docs/CRAFT-PROGRESSION.md#材料研究与兼容）。
@@ -218,7 +221,7 @@ const CORE_BUILDINGS = [
     group: 'living',
     cost: { spiritMortar: 4, spiritLiquid: 4, plank: 4 },
     priceRatio: 1.35,
-    desc: '混灵土蓄水，灵液温养池水，清洁起居也洗去疲惫。每座宜居度 +10。',
+    desc: '混灵土蓄水，灵液温养池水。习得《静心诀》后，弟子可在池中调息，进一步提升宜居度。',
     effects: { habitability: 10 },
     needs: { realm: 5, upgrades: ['waterSanitation', 'spiritMortarArt'] },
   },
@@ -331,19 +334,6 @@ const CORE_BUILDINGS = [
     // 灵机仓容分工：建筑只给定额（压低），百分比由技艺与「修真应用·仓储」研究节点提供（见 techniques.js 的叠匣术等）。
     effects: { ratio: { insight: 0.5 }, storage: { insight: 3000 } },
     needs: { upgrades: ['astrologyArt'] },
-  },
-  {
-    id: 'meditationPool',
-    name: '静心池',
-    glyph: '静',
-    group: 'cultivate',
-    cost: { spiritMortar: 6, herb: 500, immortalHerb: 10, arrayBase: 2 },
-    priceRatio: 1.3,
-    desc: '池水照心，弟子泡一泡，脾气就小了一圈。',
-    effects: { habitability: 6 },
-    // 造价含混灵土与阵基：混灵土要「混灵土工艺」（配方还需境界 5），阵基要「阵基装配」。
-    // 都列进前置（含境界），避免先露面却找不到来源。
-    needs: { realm: 5, upgrades: ['calmMind', 'spiritMortarArt', 'arrayAssembly'] },
   },
   {
     id: 'trialTower',
@@ -666,7 +656,7 @@ const CORE_BUILDING_DISPLAY_ORDER = [
   // 仓储：基础库房、金丹法藏、炼虚洞天；谷仓保留在采矿场之前。
   'warehouse', 'arcaneVault', 'grotto',
   // 修行：研读、典籍收存、讲经观星、静修历练。
-  'library', 'scriptureArchive', 'academy', 'observatory', 'meditationPool', 'trialTower',
+  'library', 'scriptureArchive', 'academy', 'observatory', 'trialTower',
   // 炼造：按露面顺序排 —— 炼丹房最先；丹鼎露面受玄铁混灵土等造价材料约束。
   'alchemyRoom', 'workshop', 'forge', 'talismanHall', 'etchTable', 'pillFurnace', 'crystalBench', 'temperFurnace', 'heavenWorkshop',
   // 香火后接猎杀模块，再进入阵道和奇观。

@@ -1,12 +1,13 @@
 /** 日常核心检查；--full 包含长模拟，--group=<名称> 只跑对应功能。 */
 import { createCheckHarness } from './lib/checks.mjs'
-import { smokeChecks, quickSmokeChecks } from './smoke/checks.mjs'
+import { smokeChecks, quickSmokeChecks, smokeGroups } from './smoke/checks.mjs'
 import { runArchitectureChecks } from './architecture-check.mjs'
 
 async function main() {
   const args = process.argv.slice(2)
-  const checks = new Map(smokeChecks.map(check => [check.name, check]))
+  const checks = smokeGroups()
   checks.set('architecture', runArchitectureChecks)
+  const names = new Map([...checks].map(([name, check]) => [check, name]))
   if (args.includes('--list')) {
     if (args.length !== 1) throw Error('--list 不能与其他参数组合')
     console.log([...checks.keys()].join('\n'))
@@ -23,9 +24,18 @@ async function main() {
   const started = performance.now()
   for (const check of selected) {
     const at = performance.now()
-    const result = check(harness)
-    if (result?.then) await result
-    console.log(`  ${check === runArchitectureChecks ? 'architecture' : check.name}：${Math.round(performance.now() - at)}ms`)
+    const name = names.get(check)
+    const before = harness.assertions
+    // 架构检查独立使用 node:assert，失败会抛错，不计入 ok 的断言数。
+    const standalone = check === runArchitectureChecks
+    try {
+      await check(harness)
+      if (!standalone && harness.assertions === before) throw Error('没有执行断言')
+    } catch (cause) {
+      throw Error('检查组执行失败：' + name, { cause })
+    }
+    const count = standalone ? '' : `${harness.assertions - before} 项，`
+    console.log(`  ${name}：${count}${Math.round(performance.now() - at)}ms`)
   }
   harness.finish()
   console.log(`执行 ${selected.length} 个检查组，总耗时 ${(performance.now() - started).toFixed(0)}ms`)

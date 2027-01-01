@@ -1,4 +1,5 @@
 import { BUILDING_MAP } from './buildings.js'
+import { UPGRADE_MAP } from './upgrades.js'
 
 /** 同类建筑只有一套数量；高阶元数据不可原地修改基础表。 */
 export const PRODUCTION_STAGES = {
@@ -18,8 +19,16 @@ const variants = Object.fromEntries(Object.entries(PRODUCTION_STAGES).map(([id, 
       upgrades: [...new Set([...(base.needs?.upgrades || []), 'poweredProduction', ...stage.upgrades])] } }]
 }))
 
+// 静心诀直接强化每座灵池，已有和新建灵池共用同一份结算与展示数据。
+const bath = BUILDING_MAP.cleansingBath
+const calmBath = {
+  ...bath,
+  effects: { ...bath.effects, habitability: bath.effects.habitability + UPGRADE_MAP.calmMind.effects.habitabilityPerBath },
+}
+
 export function buildingMeta(state, id) {
   if (!Object.hasOwn(BUILDING_MAP, id)) return undefined
+  if (id === 'cleansingBath' && state.upgrades?.calmMind) return calmBath
   return state.buildings?.[id]?.stage === 1 && Object.hasOwn(variants, id) ? variants[id] : BUILDING_MAP[id]
 }
 

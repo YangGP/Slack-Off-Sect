@@ -4,6 +4,7 @@ import { REALMS } from '../../src/data/realms.js'
 import { RESOURCE_MAP } from '../../src/data/resources.js'
 import { readResourceRecords } from './resource-recorder.mjs'
 import { money } from '../../src/game/decimal.js'
+import { housingRows } from './housing.mjs'
 
 const csv = row => row.map(value => {
   const text = value == null ? '' : String(value)
@@ -68,7 +69,17 @@ export function writeBalanceArtifacts(directory, ledger, pacing = null) {
     }
   }
   writeCsv('samples.csv', ['seq', 'seconds', 'visit', 'life', 'realm', 'online', 'reason', 'resource', 'have', 'capacity', 'unlimited', 'unknown_capacity', 'modeled_rate', 'modeled_expense', 'modeled_net'], samples())
+  const housing = housingRows(pacing)
+  if (housing.length) {
+    const ids = [...new Set(housing.flatMap(r => Object.keys(r.homes)))]
+    writeCsv('housing.csv', ['seconds', 'life', 'realm', 'event', 'population', 'capacity', 'peak', ...ids,
+      'capacity_blockers', 'threshold', 'base_karma', 'reincarnation_preview', 'ascension_preview',
+      'balance', 'gain', 'balance_after'], housing.map(r => [r.seconds, r.life, r.realm, r.event, r.population,
+      r.capacity, r.peak, ...ids.map(id => r.homes[id]), JSON.stringify(r.blocked), r.threshold, r.base,
+      r.reincarnation, r.ascension, r.balance, r.gain, r.after]))
+  }
   const summary = {
+    housing,
     schemaVersion: ledger.schemaVersion, runId: ledger.runId, options: ledger.options,
     completed: ledger.completed, stopReason: ledger.stopReason, accountingComplete: ledger.accountingComplete,
     simulatedSeconds: pacing?.simulatedSeconds ?? Math.max(0, ...stages.map(s => s.toMs / 1000)),
@@ -102,6 +113,15 @@ export function writeBalanceArtifacts(directory, ledger, pacing = null) {
       `计算耗时：本次${pacing.wallSeconds.toFixed(3)}秒，全程累计${pacing.cumulativeWallSeconds.toFixed(3)}秒；单次预算${pacing.options.wallSeconds}秒，累计预算${pacing.options.totalWallSeconds ?? pacing.options.wallSeconds}秒。`,
       'wall-budget为本次运行预算截止，total-wall-budget为全程累计预算截止；两者均不表示已完成或不可达。', '',
     ]),
+    ...(housing.length ? [
+      '## 住宅、人口与仙缘', '',
+      '结算行按重开前的人数和余额记录。未解锁的预览与未发生的结算以横线表示。', '',
+      '| 时间(h) | 世次 | 境界 | 节点 | 人数 / 住额 | 基础仙缘 | 转世预览 | 飞升预览 | 余额 | 实得 | 结算后余额 |',
+      '| ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+      ...housing.map(r => '| ' + [hours(r.seconds), r.life, realmName(r.realm), r.event, r.population + ' / ' + r.capacity,
+        r.base, r.reincarnation, r.ascension, r.balance, r.gain, r.after].map(v => v ?? '—').join(' | ') + ' |'),
+      '', '## 各阶段耗时', '',
+    ] : []),
     '| 世次 | 阶段访问 | 境界 | 开始(h) | 结束(h) | 停留(h) | 仅缺灵机(h) | 材料齐备(h) |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...stages.map(s => `| ${s.life} | ${s.visit} | ${realmName(s.realm)} | ${hours(s.fromMs / 1000)} | ${hours(s.toMs / 1000)} | ${hours(s.durationSeconds)} | ${hours(s.insightOnlyMs / 1000)} | ${hours(s.materialsReadyMs / 1000)} |`), '',

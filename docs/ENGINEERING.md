@@ -4,7 +4,7 @@
 
 更新：2026-11-12，v0.425。架构见 [ARCHITECTURE](ARCHITECTURE.md)，游戏规则见 [DESIGN](DESIGN.md)，研究结构见 [CRAFT-PROGRESSION](CRAFT-PROGRESSION.md#研究与解锁)，完整参数见 [TABLES](TABLES.md)。
 
-个人天赋配置在 `data/talents.js`，40条词条按修炼、岗位、突破及两类猎杀专长互斥。`members[].talents`保存固定ID与Lv.1–Lv.3，`disciples.talentSeed`使用独立随机序列，`talentVersion:2`标记当前结构。旧档不补发、不自动升级，归一化保留合法身份与等级并清理异常；成功突破后先抽取新天赋、再按40%概率提升等级最低的原天赋。`cultivationRate`统一修炼天赋，`discipleBreakthroughPreview`统一个人百分点与每境10个百分点指导，真实成功后才抽取新天赋。岗位天赋只进入`discipleJobWeights`，口粮`discipleWeight`仍只含个人有效境界。管理页支持天赋与境界、灵根组合筛选，回归见`tools/talent-check.mjs`。完整规则见 [DISCIPLE-PROGRESSION.md#天赋](DISCIPLE-PROGRESSION.md#天赋)。手动培养见 `data/disciples.js` 的 `CULTIVATION_ITEMS` 与 `DISCIPLE_AIDS`。`discipleCultivationPreview` 和 `feedDisciples` 在 `systems/samsara.js` 共用服丹计划，预览不写状态，执行重新报价、按Decimal扣整份材料、仅按真实修为计贡献；研究 `mentorship` 开放三档丹药，旧单人 `useCultivationItem` 调用复用同一入口。传功的持续费用、倍率、个体开关与人数上限已移除，旧研究／特权ID保留，自动突破灵气底线仍沿用旧设置标识。个人护道在本次突破后清除；单项回归为 `discipleCultivationRegression`，规则见 [DISCIPLE-PROGRESSION.md](DISCIPLE-PROGRESSION.md) §2.1。
+个人天赋配置在 `data/talents.js`，40条词条按修炼、岗位、突破及两类猎杀专长互斥。`members[].talents`保存固定ID与Lv.1–Lv.3，`disciples.talentSeed`使用独立随机序列，`talentVersion:2`标记当前结构。旧档不补发、不自动升级，归一化保留合法身份与等级并清理异常；成功突破后先抽取新天赋、再按40%概率提升等级最低的原天赋。`cultivationRate`统一修炼天赋，`discipleBreakthroughPreview`统一个人百分点与每境10个百分点指导，真实成功后才抽取新天赋。岗位天赋只进入`discipleJobWeights`，口粮`discipleWeight`仍只含个人有效境界。管理页支持天赋与境界、灵根组合筛选，回归见`tools/talent-check.mjs`。完整规则见 [DISCIPLE-PROGRESSION.md#天赋](DISCIPLE-PROGRESSION.md#天赋)。手动培养见 `data/disciples.js` 的 `CULTIVATION_ITEMS` 与 `DISCIPLE_AIDS`。`discipleCultivationPreview` 和 `feedDisciples` 在 `systems/discipleCultivation.js` 共用服丹计划（`systems/samsara.js` 复出，避免与 `systems/disciples.js` 形成循环依赖），预览不写状态，执行重新报价、按Decimal扣整份材料、仅按真实修为计贡献；研究 `mentorship` 开放三档丹药，旧单人 `useCultivationItem` 调用复用同一入口。传功的持续费用、倍率、个体开关与人数上限已移除，旧研究／特权ID保留，自动突破灵气底线仍沿用旧设置标识。个人护道在本次突破后清除；单项回归为 `discipleCultivationRegression`，规则见 [DISCIPLE-PROGRESSION.md](DISCIPLE-PROGRESSION.md) §2.1。
 
 提示组件：所有tooltip统一使用`HoverTip`，不再使用`RuleTip`或原生`title`提示。组件负责正文外壳和标题：简单规则用`label`自动生成可聚焦的点状下划线入口；按钮与表格保留默认触发插槽，用`title`或`#heading`提供标题、`description`提供说明、`#tip`提供明细。所有内容共用`tip-desc`、`tip-section`、`tip-row`（左标签／右数值）及`tip-note`／`tip-flavor`（分隔线后的淡色左对齐备注），不在业务组件重复创建`tip-body`或`tip-title`。默认宽360px，复杂明细可指定宽度，均受视口约束；支持悬停、键盘聚焦、Escape关闭及触发器滚轮阅读，下拉框操作期间暂停提示。重复说明与开发信息从默认界面移除；实时数值、操作条件、缺料原因、身死总风险和读档覆盖提醒保留，重修确认流程不变。
 
@@ -174,7 +174,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 - 存档通过下载和选择本地文件导入。危险操作按现有交互确认，普通操作写纪事与状态提示。
 - 随机事件先形成会话内提示，App.vue 中可信 pointerup／click／keyup／wheel 延长30秒活跃窗口；候选出现或活跃操作时只安排一个4～12秒随机展示计时，连续操作不重排。展示前重新检查活跃、前台焦点、输入状态、实例及高优先级弹窗；每次事件框展示开始90秒保护间隔，限制下次自动展示，关闭不重新计时。后台／失焦、离线边界及换局清除活跃资格并取消计时，输入或组合输入期间取消计时且不抢焦点；仅聚焦、鼠标移动、合成事件不授予活跃资格。普通提示仅保留最近一条且最多真实时间60秒，过期不排队补弹，纪事保留结果；弹窗显示60秒只关提示，不自动选项、不重复结算、不清除待决；事件生成与收益逻辑不变。
 
-玩家更新日志由src/data/changelog.js维护。同一轮功能开发、小修复、文案精简和数值微调追加到当前版本，集中发布或开启新的主要功能批次时再新增版本；不为每次修改单独升号。CURRENT_VERSION取首条，同时更新README与DESIGN。界面迭代号、包SemVer和存档结构版本分别维护；不因修改玩家日志而自动改锁文件。
+玩家更新日志由 `src/data/changelog.js` 维护，`CURRENT_VERSION` 取首条。同轮小修追加到当前版本，单改日志无需改锁文件。用户明确要求升版时，按[项目升版清单](../AGENTS.md#git-与版本)同步版本号和说明。存档结构版本独立维护。
 
 ## 验证命令
 
@@ -185,7 +185,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 | 命令 | 覆盖 |
 | --- | --- |
 | npm run check:encoding | BOM与文本换行 |
-| npm run smoke | 8组核心引擎动作，执行进程限时5秒 |
+| npm run smoke | 9组核心引擎动作，含住房与人口仙缘，执行进程限时5秒 |
 | npm run smoke -- --group=名称 | 单个功能组；--list 查看名称 |
 | npm run smoke:full | 完整引擎清单与架构检查，含长模拟及专项边界 |
 | npm run check:render | Vue SSR模板与警告 |
@@ -207,7 +207,7 @@ GitHub Pages 部署需在仓库 **Settings → Secrets and variables → Actions
 
 | 命令 | 用途与参数 |
 | --- | --- |
-| npm run balance -- 24 0 | 固定小时数、初始仙缘；无事件、每5秒决策，资源快照 |
+| npm run balance -- 24 0 12345 | 小时数、初始仙缘、种子。默认每5秒决策，记录各境界人口和结算预览，见[工具说明](../tools/README.md) |
 | npm run audit:economy -- 6400 | 资源需求与去向；可选假设通用仓储，默认0；不含专属容量及仙缘倍率 |
 | npm run audit:save -- "存档路径.txt" | 只读存档仓容、自然产出、库房造价和下一境需求 |
 | npm run audit:crafts -- 24 0 | 加工链及指定研究边际提升；小时数、初始仙缘 |

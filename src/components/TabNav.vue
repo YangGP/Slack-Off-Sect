@@ -7,7 +7,7 @@ import { canAfford, faithUnlocked, idleDisciples, isCostRevealed, karmaShopUnloc
 import { UPGRADE_MAP } from '@/data/upgrades'
 import { isModuleEnabled, insertAfter } from '@/data/modules'
 import { MODULE_UI } from '@/modules/uiRegistry'
-import { isHuntPageAvailable, isDiplomacyUnlocked } from '@/game/engine'
+import { memorialUnlocked, isHuntPageAvailable, isDiplomacyUnlocked } from '@/game/engine'
 
 const pane = defineModel('pane', { default: 'main' })
 const current = computed(() => ui.debug && ui.debugPage ? 'debug' : state.ui.tab)
@@ -48,7 +48,7 @@ const tabs = computed(() => {
   if (!faithUnlocked(state)) list = list.filter(t => t.id !== 'faith')
   if (!karmaShopUnlocked(state)) list = list.filter(t => t.id !== 'karma')
   if (state.realm < 7) list = list.filter(t => t.id !== 'worlds')
-  if (!(state.samsara.completions > 0)) list = list.filter(t => t.id !== 'memorial')
+  if (!memorialUnlocked(state)) list = list.filter(t => t.id !== 'memorial')
   for (const m of MODULE_UI) {
     if (m.id === 'hunting' && !isHuntPageAvailable(state)) continue
     if (m.id === 'diplomacy' && !isDiplomacyUnlocked(state)) continue

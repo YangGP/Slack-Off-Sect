@@ -18,7 +18,7 @@ export const BUILDING_FLAVOR = {
   library: '书到用时方恨少。',
   academy: '长老一开口，弟子就打盹。',
   observatory: '星星也加班。',
-  meditationPool: '泡一泡，脾气就小了。',
+  cleansingBath: '泡一泡，脾气就小了。',
   trialTower: '爬上去的人不多。',
   alchemyRoom: '火候差一点，全白干。',
   forge: '叮叮当当，比打坐热闹。',

@@ -2,6 +2,7 @@ import { withResourceAction, replaceResourceValues, setResourceValue } from './r
 import { SAVE_VERSION, assertSaveShape, validateState } from './saveSchema'
 import { gameNow, resetRuntimeCounters } from './context'
 import { RESOURCES } from '@/data/resources'
+import { schoolActive, schoolCapacity } from '@/data/worldFacilities'
 import { JOBS } from '@/data/jobs'
 import { DEFAULT_QUICK_CRAFTS, DEFAULT_CRAFT_RESERVES } from '@/data/crafts'
 import { defaultModules } from '@/data/modules'
@@ -10,6 +11,7 @@ import { initialModuleState, rehydrateModules, resetModules } from './moduleRegi
 import { ZERO, money, moneyIsPositive, moneyMax } from './decimal'
 import { D7_RULESET, createFaithProgression, normalizeFaithProgression } from '@/data/faith'
 import { KARMA_PERK_MAP, createKarmaProgression, normalizeKarmaProgression } from '@/data/karmaShop'
+import { hasRebuildPlan, perkLevel, rebuildUnlocked } from './systems/karmaShop'
 import { decodeMoneyFields } from './moneyFields'
 import { createAnalyticsState } from './analyticsState'
 import { WAREHOUSE_CAPACITY_VERSION } from '@/data/buildings'
@@ -47,13 +49,16 @@ export function createInitialState(now = Date.now()) {
     peak: {},
 
     disciples: { total: 0, jobs, members: [], nextId: 1, rootSeed: now >>> 0,
-      talentSeed: (now ^ 0x6d2b79f5) >>> 0, recruitSeed: (now ^ 0x1b873593) >>> 0, talentVersion: 2, cultivationVersion: 1, peak: 0 },
+      talentSeed: (now ^ 0x6d2b79f5) >>> 0, recruitSeed: (now ^ 0x1b873593) >>> 0, talentVersion: 2, cultivationVersion: 1, peak: 0, autoClock: 0,
+      heritage: { counts: Array(11).fill(0) }, growthMigration: 1 },
     samsara: createSamsara(),
     worlds: createWorlds(),
     challenge: createChallenge(),
     invitationTimer: 0,
     invitations: 3,
-    rebuild: { buildings: {}, upgrades: [], crafts: {}, active: false },
+    rebuild: { buildings: {}, upgrades: [], crafts: {}, treasures: {}, active: false },
+    rebuildSlot: null,
+    rebuildOptions: { buildings: true, upgrades: true, crafts: true, treasures: true },
     // 弟子自动前来的计时（秒）
     arrivalTimer: 0,
     // 历法：已经过去的天数（小数，1 天 = CALENDAR.DAY_SECONDS 秒）
@@ -98,6 +103,7 @@ export function createInitialState(now = Date.now()) {
 
     realm: 0,
     karma: ZERO,
+    burnedKarma: ZERO,
     dao: ZERO,
     habitabilityPenalty: 0,
     starvationTimer: 0,
@@ -147,6 +153,7 @@ export function createInitialState(now = Date.now()) {
       autoTalentJobs: true,
       // 招募模式：'auto' 弟子自动前来（默认）／'manual' 主动招募（需《招贤纳士》解锁）
       recruitMode: 'auto',
+      omenBellEnabled: true,
       // 自动突破不得击穿「upkeep × N 秒」的灵气底线（保留旧设置标识）。
       trainingQiFloorSeconds: 30,
       // 宗门破境材料保留：开启时批量突破与自动突破不得动用宗门下一境破境材料（单人手动不受限）
@@ -157,6 +164,22 @@ export function createInitialState(now = Date.now()) {
       autoBreakthroughCap: 'sect',
       // 适用人选：'focus' 仅重点名单（默认）／'all' 全部弟子
       autoBreakthroughScope: 'focus',
+      // E.3 培养方针：natural 自然修行／focus 重点培养（默认，沿用旧自动突破优先重点）／
+      // universal 普遍培养／laggard 后进扶持／ascension 全员飞升。方针本身不打开任何自动开关。
+      disciplePolicy: 'focus',
+      // 重点弟子的方针覆盖：'inherit' 跟随全宗，其余同上。
+      disciplePolicyFocus: 'inherit',
+      // E.3 新增自动消费开关：全部默认关闭；开启还需本世/研究前置，配置方针不会打开。
+      autoDisciplePill: false,
+      autoDisciplePillItem: 'auto',
+      autoDiscipleWash: false,
+      autoDiscipleWashTarget: 'heaven',
+      // 自动护道：仅配合已开启且本次可执行的自动突破，不预扣闲置护道。
+      autoDiscipleGuard: false,
+      // 玩家设置的其他材料/丹药保留量（资源 id → 金额；缺省视为 0）。
+      discipleReserves: {},
+      // 终极准备预留人数：按 FINAL_PREPARATION_COST × 人数动态计算，默认 0。
+      finalPreparationReserveCount: 0,
       processingModes: {},
       offlineProgress: true,
       // 匿名平衡统计：关闭后立即停止发送，不补发。
@@ -197,10 +220,27 @@ export function normalizeState(state, { now = Date.now(), preferMembers = false 
   const normalized = validateState(migrateState(decoded, fresh, { preferMembers }), fresh)
   // 成员占用等属于运行时字段：读档后按活动任务重新标记（仅启用的模块）。
   rehydrateModules(normalized)
+  const hunting = new Set(Object.values(normalized.hunting?.missions || {})
+    .filter(m => m.status === 'active').flatMap(m => m.snapshots.map(s => s.id)))
+  // 模块恢复时可能已经标记了旧名单，按猎杀、主驻守、随修的优先级统一重建。
+  for (const member of normalized.disciples.members) member.onMission = hunting.has(member.id)
   for (const entry of Object.values(normalized.worlds)) {
     const member = normalized.disciples.members.find(m => m.id === entry.memberId)
-    if (member && entry.level > 0) { member.onMission = true; member.roleId = null }
+    if (member && entry.level > 0 && !hunting.has(member.id)) { member.onMission = true; member.roleId = null }
     else entry.memberId = null
+  }
+  for (const [id, entry] of Object.entries(normalized.worlds)) {
+    const saved = entry.pupils
+    entry.pupils = []
+    if (!entry.memberId || !schoolActive(normalized, id)) continue
+    for (const p of saved) {
+      if (entry.pupils.length >= schoolCapacity(entry)) break
+      const m = normalized.disciples.members.find(m => m.id === p?.id)
+      if (!m || m.onMission || m.realm >= 10 || hunting.has(m.id)) continue
+      m.onMission = true
+      m.roleId = null
+      entry.pupils.push({ id:m.id, returnJob:JOBS.some(j => j.id === p.returnJob) ? p.returnJob : null })
+    }
   }
   for (const id of Object.keys(normalized.disciples.jobs)) normalized.disciples.jobs[id] = 0
   for (const member of normalized.disciples.members) if (member.roleId) normalized.disciples.jobs[member.roleId]++
@@ -208,7 +248,7 @@ export function normalizeState(state, { now = Date.now(), preferMembers = false 
 }
 
 /**
- * 飞升：重置本世进度，把本世积累折算成仙缘带走。
+ * 重开前结算在宗弟子的仙缘，重置后加入永久余额。
  *
  * 默认从空资源重修；购买「随身遗物」后按等级携带固定灵气与灵机。
  */
@@ -235,7 +275,8 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     const exitName = { ascension: '普通飞升', reincarnation: '转世', death: '宗门身死', challengeReset: '挑战重置', challengeFailure: '集体渡劫失败' }[kind] || '重修'
     for (const member of state.disciples.members) rememberDisciple(state, member, member.collectiveAscended ? '飞升圆满' : '随世而去·' + exitName)
     const savedPlan = { buildings: Object.fromEntries(Object.entries(state.buildings).map(([id, entry]) => [id, entry.count])),
-      upgrades: Object.keys(state.upgrades).filter(id => state.upgrades[id]), crafts: { ...state.autoCraft }, active: false }
+      upgrades: Object.keys(state.upgrades).filter(id => state.upgrades[id]), crafts: { ...state.autoCraft },
+      treasures: perkLevel(state, 'rebuildArts') ? { ...state.treasureLevels } : {}, active: false }
     resetRuntimeCounters(state)
 
     // 道心与永久修持跨轮回保留；愿力、仪轨与一次性专属研究随本世清空。
@@ -251,7 +292,7 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     for (const [id, level] of Object.entries(state.karmaProgression.levels)) {
       const kit = KARMA_PERK_MAP[id]?.effect?.startKit
       if (!kit || level <= 0) continue
-      for (const res of ['qi', 'insight']) {
+      for (const res of Object.keys(kit)) {
         const amount = money(kit[res] ?? 0).times(level)
         if (!moneyIsPositive(amount)) continue
         const value = (state.resources[res] ?? ZERO).plus(amount)
@@ -265,7 +306,8 @@ export function resetForRebirth(state, karmaGain, kind = 'ascension', options = 
     state.challenge = createChallenge()
     state.invitationTimer = 0
     state.invitations = 3
-    state.rebuild = Object.keys(savedPlan.buildings).length ? savedPlan : { ...(state.rebuild || fresh.rebuild), active: false }
+    if (hasRebuildPlan(savedPlan)) state.rebuild = savedPlan
+    state.rebuild.active = hasRebuildPlan(state.rebuild) && rebuildUnlocked(state) && perkLevel(state, 'rebuildAuto') > 0
     state.arrivalTimer = 0
     state.buildings = {}
     state.starterHutBuilt = false

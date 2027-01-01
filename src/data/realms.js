@@ -79,7 +79,7 @@ export const REALMS = [
     mult: 10,
     desc: '体内正负失衡在即，天雷 —— 天地之力贯穿失衡之躯 —— 在头顶盘旋，只等一个正负归一、飞升而去的时机。',
     // 终局保留仙灵力、灵宝和阵印主账单，道论与灵机并入阵图；晶银回归合成和设施用途。
-    cost: { immortalForce: 30000, arrayDiagram: 70, spiritTreasure: 360, ascensionSeal: 9000 },
+    cost: { immortalForce: 30000, arrayDiagram: 70, spiritTreasure: 360, ascensionSeal: 7500 },
   },
 ]
 

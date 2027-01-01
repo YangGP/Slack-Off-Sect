@@ -3,31 +3,23 @@ import * as E from '../engine-fixture.mjs'
 import { CONFIG } from '../../src/data/config.js'
 import { REINCARNATE_REALM_INDEX } from '../../src/data/realms.js'
 import { KARMA_PERKS, KARMA_PERK_MAP } from '../../src/data/karmaShop.js'
-import { serialize, parseImport } from '../../src/game/save.js'
+import { serialize, parseImport, restoreSave } from '../../src/game/save.js'
+import { advanceRebuild } from '../../src/game/systems/samsara.js'
 import { newGame } from './fixtures.mjs'
 
-/**
- * 仙缘体系调整（方案A砍收益 + 方案C修持商店）的冒烟断言：
- * 新乘区刻度、购买与双写扣费、存档兼容、轮回保留、建筑折扣与离线上限接入。
- */
-export function karmaShop({ ok, close, section }) {
-  section('仙缘乘区新刻度（方案A）')
-  {
-    // 120/370/770 是实测参照玩家一/二/三轮转世的累计仙缘（第二轮起为估算）。
-    const m120 = E.karmaMultipliers(E.money(120))
-    ok('一转120点：产出 ×2.2（线性段，对齐猫国 Paragon 首轮量级）', m120.karmaMult.eq('2.2'), String(m120.karmaMult))
-    ok('一转120点：仓储 ×1.06', m120.karmaStorageMult.eq('1.06'), String(m120.karmaStorageMult))
-    const m370 = E.karmaMultipliers(E.money(370))
-    ok('二转370点：产出渐近段 ×2.9074（二转边际 +32%）', close(E.moneyToNumber(m370.karmaMult), 2.9074074, 1e-6), String(m370.karmaMult))
-    ok('二转370点：仓储线性段 ×1.185', m370.karmaStorageMult.eq('1.185'), String(m370.karmaStorageMult))
-    const m770 = E.karmaMultipliers(E.money(770))
-    ok('三转770点：产出 ×2.9627（接近 +200% 渐近上限）', close(E.moneyToNumber(m770.karmaMult), 2.9626866, 1e-6), String(m770.karmaMult))
-    ok('三转770点：仓储渐近段 ×1.3843（软上限 +50%）', close(E.moneyToNumber(m770.karmaStorageMult), 1.3842593, 1e-6), String(m770.karmaStorageMult))
-    ok('系数与软上限来自 CONFIG（0.01/2、0.0005/0.5）', CONFIG.KARMA_BONUS_PER_POINT === 0.01 && CONFIG.KARMA_BONUS_CAP === 2 &&
-      CONFIG.KARMA_STORAGE_PER_POINT === 0.0005 && CONFIG.KARMA_STORAGE_CAP === 0.5)
-  }
+/** 分别验证余额加成、真实消费、结算和持久化。 */
+export function karmaShop({ ok, section }) {
+  section('仙缘余额的生产与仓储软上限')
+  const linear = E.karmaMultipliers(150)
+  const capped = E.karmaMultipliers(200)
+  const stock = E.karmaMultipliers(1000)
+  ok('150 点恰好达到生产线性区末端', linear.karmaMult.eq('2.5'))
+  ok('200 点生产加成递减，仓储仍线性', capped.karmaMult.eq('2.75') && capped.karmaStorageMult.eq('1.1'))
+  ok('1000 点仓储加成递减，两种倍率均未突破上限', stock.karmaStorageMult.eq('1.4375') &&
+    stock.karmaMult.gt(capped.karmaMult) && stock.karmaMult.lt(1 + CONFIG.KARMA_BONUS_CAP) &&
+    stock.karmaStorageMult.lt(1 + CONFIG.KARMA_STORAGE_CAP))
 
-  section('仙缘修持购买与双写扣费（方案C）')
+  section('仙缘修持购买与双写扣费')
   {
     const { state: s, derived: d } = newGame()
     ok('无仙缘无轮迴时商店锁定', !E.karmaShopUnlocked(s))
@@ -53,6 +45,20 @@ export function karmaShop({ ok, close, section }) {
     s.karma = E.money(500)
     s.resources.karma = s.karma
     ok('满级拒绝购买且不扣款', !E.buyKarmaPerk(s, 'foundationEcho') && s.karma.eq(500))
+  }
+
+  {
+    const { state: s, derived: d } = newGame()
+    s.stats.bestRealm = 6
+    s.karma = s.resources.karma = E.money(48)
+    E.recompute(s, d)
+    const before = d.karmaMult
+    ok('首转购入宿慧与百工传承', E.buyKarmaPerk(s, 'pastLifeWisdom') && E.buyKarmaPerk(s, 'artisanLegacy'))
+    E.recompute(s, d)
+    ok('首笔投入保留产出，不保留仓储或可用余额', d.karmaMult.eq(before) &&
+      d.karmaStorageMult.eq(1) && s.karma.isZero() && s.resources.karma.isZero() && s.karmaProgression.totalSpent.eq(48))
+    const after = E.permanentMultipliers(s, E.money(150), E.ZERO, 0, 0, E.money(60))
+    ok('累计最多计入50点，和余额共用产出软上限', after.karmaMult.eq('2.75') && after.karmaStorageMult.eq('1.075'))
   }
 
   section('效果接入：离线上限、仓储与建筑折扣')
@@ -86,17 +92,14 @@ export function karmaShop({ ok, close, section }) {
     const plainCount = probe(plain)
     const cutCount = probe(s)
     ok('同样资源下折扣可多买建筑', cutCount > plainCount, plainCount + ' → ' + cutCount)
-    // 拆除按名义价退款：买入打折、退款按名义价的一半，无套利
     s.resources.qi = E.money(240)
-    s.resources.wood = E.money(1000)
+    s.resources.wood = E.money(100)
     s.buildings.spiritField = { count: 1, on: true }
-    s.buildings.lumberYard = { count: 1, on: true } // 生产夹具预建伐木场。
     E.recompute(s, d)
-    ok('满足伐木场前置后实际建造茅屋成功', E.buyBuilding(s, d, 'hut', 1) === 1)
-    const beforeSell = E.money(s.resources.qi)
-    E.sellBuilding(s, d, 'hut', 1)
-    ok('拆除按名义价退款（买入打折退款不打折，无套利）', s.resources.qi.minus(beforeSell).eq(full.qi.times('0.5')),
-      String(s.resources.qi.minus(beforeSell)))
+    ok('聚灵阵后可按折扣价建茅屋', E.buyBuilding(s, d, 'hut') === 1 &&
+      s.resources.qi.eq(E.money(240).minus(cut.qi)) && s.resources.wood.eq(E.money(100).minus(cut.wood)))
+    ok('拆除返还折后造价的一半', E.sellBuilding(s, d, 'hut') === 1 &&
+      s.resources.qi.eq('176.25') && s.resources.wood.eq('74.5'))
   }
 
   section('结算接入：前世账簿与安魂符')
@@ -105,18 +108,18 @@ export function karmaShop({ ok, close, section }) {
       const s = createInitialState()
       const d = E.createDerived()
       s.realm = REINCARNATE_REALM_INDEX
-      s.stats.lifeInsight = E.money(200000)
+      s.disciples.total = 98
       Object.assign(s.karmaProgression.levels, levels)
       E.recompute(s, d)
       return { s, d }
     }
     const base = setup({})
-    ok('基准：炼虚转世得 28 点', E.reincarnationGain(base.s, base.d).eq(28), String(E.reincarnationGain(base.s, base.d)))
+    ok('基准：98 人转世得 28 点', E.reincarnationGain(base.s, base.d).eq(28), String(E.reincarnationGain(base.s, base.d)))
     const ledger = setup({ insightLedger: 4 })
-    ok('前世账簿满级让结算 ×1.32（28 → 36）', E.reincarnationGain(ledger.s, ledger.d).eq(36), String(E.reincarnationGain(ledger.s, ledger.d)))
+    ok('前世账簿满级让结算 ×1.32（28 → 36.96）', E.reincarnationGain(ledger.s, ledger.d).eq(36.96), String(E.reincarnationGain(ledger.s, ledger.d)))
     const charm = setup({ deathCharm: 3 })
-    ok('安魂符满级让身死保留从 50% 升至 62%（14 → 17）',
-      E.breakthroughPreview(charm.s, charm.d, {}).deathKarma.eq(17) &&
+    ok('安魂符满级让身死保留从 50% 升至 62%（14 → 17.36）',
+      E.breakthroughPreview(charm.s, charm.d, {}).deathKarma.eq(17.36) &&
       E.breakthroughPreview(base.s, base.d, {}).deathKarma.eq(14),
       String(E.breakthroughPreview(base.s, base.d, {}).deathKarma) + ' → ' + String(E.breakthroughPreview(charm.s, charm.d, {}).deathKarma))
   }
@@ -147,6 +150,39 @@ export function karmaShop({ ok, close, section }) {
     ok('身死后修持等级保留且计入身死次数', dd.karmaProgression.levels.deathCharm === 2 && dd.stats.breakthroughDeaths === 1)
   }
 
+  section('燃缘、道树与跨世重建')
+  {
+    const { state: s, derived: d } = newGame()
+    s.karma = s.resources.karma = E.money('290.5')
+    s.stats.bestRealm = 5
+    ok('普通飞升前不能燃缘，法契不可跳过', !E.burnKarma(s) && !E.buyKarmaPerk(s, 'rebuildAuto'))
+    s.stats.ascensions = 1
+    ok('取得重建与开局修持', ['rebuildPact', 'rebuildAuto', 'rebuildArts', 'travelPack'].every(id => E.buyKarmaPerk(s, id)))
+    const after = E.burnPreview(s, d)
+    ok('全额燃缘一次，双写清零且不重复计投入', E.burnKarma(s) && !E.burnKarma(s) && s.karma.isZero() &&
+      s.resources.karma.isZero() && s.burnedKarma.eq('110.5') && s.karmaProgression.totalSpent.eq(180))
+    E.recompute(s, d)
+    ok('燃缘预览与结算一致，累计修持仅保留前50点', d.karmaMult.eq(E.money('1.5').times('1.221')) && d.karmaMult.eq(after.karmaMult) &&
+      d.karmaStorageMult.eq('1.01105') && d.karmaStorageMult.eq(after.karmaStorageMult))
+    s.samsara.shopOpen = true
+    s.dao = s.resources.dao = E.money(10)
+    ok('道树不能跳级', !E.buyDaoPerk(s, d, 'daoTree2') && E.buyDaoPerk(s, d, 'daoTree1') && s.dao.eq(7))
+    s.upgrades.spiritBanner = true
+    s.treasureLevels.spiritBanner = 2
+    resetForReincarnation(s, 100)
+    const saved = serialize(s)
+    const restored = parseImport(JSON.stringify(saved))
+    ok('燃缘按金额持久化，结构冲突恢复时保留', saved.burnedKarma === '110.5' &&
+      restoreSave({ ...saved, rebuild: [] }).burnedKarma.eq('110.5'))
+    E.recompute(restored, d)
+    ok('道树只放大余额，行囊不重复发放', d.karmaMult.eq(E.money('2.55').times('1.221')) &&
+      restored.resources.wood.eq(60) && restored.resources.stone.eq(40))
+    ok('重建自启只继承祭炼目标', restored.rebuild.active && restored.rebuild.treasures.spiritBanner === 2 && !restored.treasureLevels.spiritBanner)
+    restored.upgrades.spiritBanner = true
+    Object.assign(restored.resources, E.refineCost(restored, 'spiritBanner'))
+    ok('重建按真实费用只祭炼一级', advanceRebuild(restored, d) && restored.treasureLevels.spiritBanner === 1 && restored.resources.insight.isZero())
+  }
+
   section('存档兼容与损坏保护')
   {
     const { state: s } = newGame()
@@ -162,7 +198,11 @@ export function karmaShop({ ok, close, section }) {
     // 旧档（v3 无 karmaProgression 字段）：等级全 0、新乘区生效
     const legacy = { ...payload }
     delete legacy.karmaProgression
+    delete legacy.burnedKarma
+    delete legacy.rebuildOptions
+    delete legacy.rebuildSlot
     const old = parseImport(JSON.stringify(legacy))
+    ok('旧档燃缘为零，重建保存槽为空', old.burnedKarma.isZero() && old.rebuildSlot === null && old.rebuildOptions.treasures)
     ok('旧档缺失切片补默认等级 0', old.karmaProgression.levels.foundationEcho === 0 &&
       KARMA_PERKS.every(meta => (old.karmaProgression.levels[meta.id] | 0) === 0))
     const oldD = E.createDerived()

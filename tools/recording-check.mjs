@@ -3,14 +3,17 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import * as E from '../src/game/engine.js'
-import { createInitialState, resetForReincarnation } from '../src/game/state.js'
+import { createInitialState } from '../src/game/state.js'
+import { REINCARNATE_REALM_INDEX } from '../src/data/realms.js'
 import { setGameContext } from '../src/game/context.js'
 import { withResourceAction } from '../src/game/resourceObservation.js'
 import { createResourceRecorder, rebuildResourceReport, loadMeasurementCheckpoint, readResourceRecords } from './lib/resource-recorder.mjs'
 import { pack } from './lib/measurement-state.mjs'
 import { progressionDiagnostics } from './progression-diagnostics.mjs'
 import { settleEventOutcome } from '../src/game/systems/events.js'
-import { measurePacing, configurePacingResume } from './lib/pacing-scenario.mjs'
+import { measurePacing, configurePacingResume, reincarnatePacingState } from './lib/pacing-scenario.mjs'
+import { housingRows } from './lib/housing.mjs'
+import { writeBalanceArtifacts } from './lib/balance-report.mjs'
 
 const root = () => mkdtempSync(join(tmpdir(), 'sect-recording-'))
 function fixture() {
@@ -153,7 +156,12 @@ const cases = {
   },
   reset() {
     const f = fixture()
-    resetForReincarnation(f.state, E.money(12))
+    f.state.realm = REINCARNATE_REALM_INDEX
+    f.state.buildings.mansion = { count: 9, on: true }
+    f.state.disciples.total = 82
+    E.recompute(f.state, f.derived)
+    observe(f)
+    assert.equal(reincarnatePacingState(f.state, f.derived).toString(), '12')
     observe(f)
     const { report } = finish(f)
     assert.equal(report.accountingComplete, true)
@@ -229,6 +237,12 @@ const cases = {
     assert.deepEqual(a.runtimeState.eventRng, b.runtimeState.eventRng)
     assert.deepEqual(a.runtimeState.breakthroughRng, b.runtimeState.breakthroughRng)
     assert.equal(b.recording.report.accountingComplete, true)
+    const files = writeBalanceArtifacts(b.recording.dir, b.recording.report, b)
+    const rows = JSON.parse(readFileSync(files.summary, 'utf8')).housing
+    assert.deepEqual(rows, housingRows(a))
+    assert.equal(readFileSync(files['housing.csv'], 'utf8').trim().split('\n').length, rows.length + 1)
+    assert.equal(rows.at(-1).population, b.final.population)
+    assert.equal(rows.at(-1).ascension, null)
   },
   resume() {
     const options = { hours: 0.1, seed: 2, events: 1, visits: 'waking', decisionSeconds: 150, batchActions: 12, details: 'decisions', record: true }
@@ -247,6 +261,7 @@ const cases = {
     assert.deepEqual(a.runtimeState.eventRng, c.runtimeState.eventRng)
     assert.deepEqual(a.runtimeState.breakthroughRng, c.runtimeState.breakthroughRng)
     assert.deepEqual(a.attempts, c.attempts)
+    assert.deepEqual(housingRows(a), housingRows(c))
     assert.deepEqual(a.recording.report.totals, c.recording.report.totals)
     assert.deepEqual(a.recording.report.exposure, c.recording.report.exposure)
     assert.equal(c.recording.report.accountingComplete, true)

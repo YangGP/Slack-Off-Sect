@@ -72,13 +72,20 @@ export function resourceWriteCoverage() {
   walk('src/game/systems'); walk('src/modules')
   for (const path of paths) {
     const text = readFileSync(path, 'utf8')
-    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    let code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    // 弟子培养预览仅在浅拷贝上试扣。只豁免这条试算，仍检查同文件里的实际库存写入。
+    if (path === 'src/game/systems/disciples.js') {
+      code = code.replace(/^export function discipleBatchBreakthroughPreview\b[\s\S]*?^}/m, preview => {
+        if (!/const budget\s*=\s*{\s*resources:\s*{\s*\.\.\.state\.resources\s*}\s*}/.test(preview)) return preview
+        return preview.replace(/^\s*budget\.resources\[id\]\s*=\s*moneyAvailable\(budget\.resources\[id\] \?\? ZERO, amount\)\s*$/m, '')
+      })
+    }
     if (/\b\w+\.resources(?:\s*\[[^\]]+\]|\.\w+)?\s*(?:=(?!=)|\+=|-=)|Object\.assign\(\s*\w+\.resources/.test(code)) missing.push(path)
     const sources = [...new Set([...text.matchAll(/source:\s*['"]([^'"]+)['"]/g)].map(match => match[1]))]
     if (sources.length) sites.push({ path, sources })
   }
   return { sites, uninstrumentedRuntimeWrites: missing,
-    excluded: ['new-state initialization', 'save/migrations (not used for runtime resume)', 'store debug setter (not used by simulator)'] }
+    excluded: ['new-state initialization', 'disciple preview budget copy', 'save/migrations (not used for runtime resume)', 'store debug setter (not used by simulator)'] }
 }
 
 export function measurementSources() {
@@ -99,7 +106,8 @@ export function loadMeasurementCheckpoint(path, sources = measurementSources()) 
   const envelope = JSON.parse(readFileSync(path, 'utf8'))
   if (sha(JSON.stringify(envelope.payload)) !== envelope.sha256) throw Error('Checkpoint checksum mismatch')
   const cp = parseCheckpoint(JSON.stringify(envelope.payload))
-  if (cp.version !== VERSION || cp.node !== process.version || sha(JSON.stringify(cp.sources)) !== sha(JSON.stringify(sources))) throw Error('Checkpoint schema/source/bundle mismatch')
+  if (cp.version !== VERSION || cp.node !== process.version) throw Error('Checkpoint schema/node mismatch')
+  if (sha(JSON.stringify(cp.sources)) !== sha(JSON.stringify(sources))) throw Error('Checkpoint source/bundle mismatch')
   if (resolve(dirname(path)) !== resolve(cp.directory)) throw Error('Checkpoint directory mismatch')
   if (cp.simulator.terminal) throw Error('Measurement already complete; do not resume a completed run')
   for (const file of cp.recorder.files) {
@@ -112,7 +120,7 @@ export function loadMeasurementCheckpoint(path, sources = measurementSources()) 
 /** Actual mutation facts are authoritative; inventory snapshots provide independent reconciliation. */
 export function createResourceRecorder({ root = '.resource-records', options = {}, runId = randomUUID(),
   sources = measurementSources(), resume = null, maxBytes = resume?.recorder.maxBytes ?? 1024 ** 3,
-  chunkBytes = resume?.recorder.chunkBytes ?? 4 * 1024 ** 2 } = {}) {
+  chunkBytes = resume?.recorder.chunkBytes ?? 4 * 1024 ** 2, runInfo = null } = {}) {
   const dir = resume?.directory || resolve(root, runId)
   if (!resume && existsSync(dir)) throw Error(`Measurement directory already exists: ${dir}`)
   mkdirSync(dir, { recursive: true })
@@ -133,8 +141,20 @@ export function createResourceRecorder({ root = '.resource-records', options = {
     precision: 'pacing durations accumulated at engine boundaries and persisted per window; offline approximation stays approximate', resume: 'runtime state + all harness variables and RNG streams',
     actions: 'no ordinary action logs or request counters; milestones and errors only; resource flows grouped by window, resource, source and purpose' }
   if (coverage.writePaths.uninstrumentedRuntimeWrites.length) throw Error(`Resource write paths lack observation: ${coverage.writePaths.uninstrumentedRuntimeWrites}`)
+  const nowIso = new Date().toISOString(), priorRunInfo = resume?.recorder?.runInfo || null
+  const lineage = priorRunInfo || { schemaVersion: 1, createdAt: nowIso, initialCommand: runInfo?.command || process.argv.slice(),
+    initialNode: process.version, initialSourcesHash: sha(JSON.stringify(resume?.sources || sources)),
+    provenance: runInfo?.provenance || { mode: 'original' }, history: [] }
+  const history = [...(lineage.history || [])]
+  if (priorRunInfo) history.push({ kind: 'resume', at: nowIso, command: process.argv.slice(), options,
+    sourcesHash: sha(JSON.stringify(sources)), wallSpentBefore: resume?.simulator?.wallSpent ?? null })
+  else if (runInfo?.provenance?.mode === 'derive') history.push({ kind: 'derive', at: nowIso, command: process.argv.slice(),
+    sourcesHash: sha(JSON.stringify(sources)), parent: runInfo.provenance.parent })
+  const lineageRecord = { ...lineage, history }
   const manifest = { schemaVersion: VERSION, runId: resume?.runId || runId, options, node: process.version,
-    command: process.argv, sources, coverage, startedAt: new Date().toISOString() }
+    command: process.argv, sources: resume?.sources || sources, coverage, startedAt: new Date().toISOString(),
+    initialStartedAt: lineage.createdAt, runInfo: lineageRecord,
+    ...(resume && sha(JSON.stringify(resume.sources)) !== sha(JSON.stringify(sources)) ? { resumedWithSources: sources } : {}) }
   atomic(join(dir, 'coverage.json'), JSON.stringify(coverage, null, 2))
   atomic(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, status: 'running', files, seq, bytes }, null, 2))
   const check = () => { if (failure) throw failure }
@@ -305,7 +325,7 @@ export function createResourceRecorder({ root = '.resource-records', options = {
   function checkpoint(simulator, state, derived, at) {
     check(); snapshot(state, derived, at, 'checkpoint'); flush()
     const recorder = { seq, actionSeq, files: [...files], opening, totals, lastSnapshot, environmentKey, visit, quoteRevision, ready, quoteKey,
-      interval, choicesKey, maxBytes, chunkBytes, clockOrigin }
+      interval, choicesKey, maxBytes, chunkBytes, clockOrigin, runInfo: lineageRecord }
     const cp = { version: VERSION, node: process.version, directory: dir, runId: manifest.runId, sources, options, simulator, recorder }
     const path = join(dir, 'checkpoint.json')
     if (existsSync(path)) atomic(join(dir, 'checkpoint.previous.json'), readFileSync(path))

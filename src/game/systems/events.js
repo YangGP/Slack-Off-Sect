@@ -6,6 +6,8 @@ import { isCraftUnlocked, canAfford, clamp, addResource, pushLog } from './core'
 import { craftYield } from './craftingRules'
 import { RESOURCE_MAP } from '@/data/resources'
 import { MONEY_INFINITY, ZERO, money, moneyAvailable, moneyClamp, moneyGt, moneyMax, moneyMin, moneyToNumber } from '../decimal'
+import { KARMA_PERK_MAP } from '@/data/karmaShop'
+import { perkLevel } from './karmaShop'
 import { CONFIG } from '@/data/config'
 import { newDisciple, recountDisciples, SPIRITUAL_ROOT_MAP } from '@/data/disciples'
 import { isModuleEnabled } from '@/data/modules'
@@ -71,8 +73,7 @@ export function eventEffect(state, derived, spec) {
     case 'fortify':
       return { tradeCost: fixedCost({ arrayBase: 1, talisman: state.upgrades.arrayBasics ? 1 : 2 }), peaceSeconds: 900 }
     case 'drive': {
-      const pool = state.buildings.meditationPool
-      const rescue = pool?.count > 0 && pool.on !== false
+      const rescue = state.upgrades.calmMind && state.buildings.cleansingBath?.count > 0
       return { tradeCost: fixedCost({ artifact: 1, pill: rescue ? 1 : 3 }), peaceSeconds: 1800 }
     }
     case 'withdraw':
@@ -205,8 +206,10 @@ export function fireEvent(state, derived, ev = null) {
   if (event.threat && !eventEligible(state, event)) return null
   if (event.type === 'choice' && state.pendingChoice) return null
   if (event.type !== 'choice' && !eventOutcome(state, derived, event).affordable) return null
+  const gapRatio = perkLevel(state, 'omenBell') && state.settings.omenBellEnabled
+    ? KARMA_PERK_MAP.omenBell.effect.randomEventIntervalMul : 1
   state.nextEventAt = gameNow(state) +
-    (CONFIG.EVENT_MIN_GAP + gameRandom(state) * (CONFIG.EVENT_MAX_GAP - CONFIG.EVENT_MIN_GAP)) * 1000
+    (CONFIG.EVENT_MIN_GAP + gameRandom(state) * (CONFIG.EVENT_MAX_GAP - CONFIG.EVENT_MIN_GAP)) * 1000 * gapRatio
   state.stats.eventsSeen = (state.stats.eventsSeen || 0) + 1
 
   if (event.type === 'choice') {

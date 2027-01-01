@@ -11,6 +11,7 @@ export function createCheckHarness({ successMessage = '全部通过 ✅' } = {})
   let passed = 0, failed = 0
   const failures = []
   return {
+    get assertions() { return passed + failed },
     ok(name, condition, extra = '') {
       if (condition) { passed++; console.log(`  ✓ ${name}`) }
       else { failed++; failures.push(name); console.log(`  ✗ ${name} ${extra}`) }

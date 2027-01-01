@@ -259,7 +259,7 @@ export const EVENTS = [
     text: '山脚发现新鲜兽迹，妖兽正在试探药圃外围。五分钟内安排应对，逾期由弟子依现有阵法守护山门。',
     options: [
       { label: '加固外围阵法', desc: '投入阵基与符箓，保住药圃；阵法初解可节省符箓。安宁十五分钟。', effect: { beastResponse: 'fortify' } },
-      { label: '派弟子驱逐', desc: '消耗法器与丹药，驱散兽群；静心池辅助调息，减少丹药用量。安宁三十分钟。', effect: { beastResponse: 'drive' } },
+      { label: '派弟子驱逐', desc: '消耗法器与丹药驱散兽群。习得《静心诀》且建有净身灵池时，少用 2 枚丹药。安宁三十分钟。', effect: { beastResponse: 'drive' } },
       { label: '暂时收缩采药', desc: '不花成品，灵草产出降低25%，持续两分钟。安宁十分钟。', effect: { beastResponse: 'withdraw' } },
       { label: '依现有阵法防守', desc: '不主动动用成品，承受有限灵草损失，护山减免照常生效。安宁五分钟。', effect: { beastResponse: 'default' } },
     ],

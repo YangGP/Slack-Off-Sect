@@ -16,6 +16,7 @@ export function buyBuilding(state, derived, id, count = 1) {
     if (!canAfford(state, cost)) return 0
     payCost(state, cost)
     const e = entryOf(state, id)
+    if (meta.legacyHomeCost) e.legacyHomeCount ??= e.count
     e.count += count
     if (e.on === undefined || !hasRunningCost(meta)) e.on = true
     state.stats.buildingsBuilt += count
@@ -34,7 +35,16 @@ export function sellBuilding(state, derived, id, count = 1) {
     if (!meta || !e || !Number.isSafeInteger(count) || count <= 0 || e.count <= 0) return 0
     const n = Math.min(count, e.count)
     const discount = buildingDiscounts(state, id).total
-    const refund = buildingCostFrom(meta, e.count - n, n, discount)
+    // 从最新一座往回拆。跨越新旧批次时分别按原料单和对应座次报价，避免旧房凭空退回新材料。
+    const remaining = e.count - n
+    const legacy = e.legacyHomeCount || 0
+    const from = Math.max(remaining, legacy)
+    const refund = buildingCostFrom(meta, from, e.count - from, discount)
+    if (legacy > remaining) {
+      const old = buildingCostFrom({ ...meta, cost: meta.legacyHomeCost }, remaining, legacy - remaining, discount)
+      for (const [res, amount] of Object.entries(old)) refund[res] = (refund[res] ?? ZERO).plus(amount)
+      e.legacyHomeCount = remaining
+    }
     if (id === 'hut' && e.count === n) {
       // 旧档免木料首屋拆除时不返还未支付的木料；新建茅屋不再享受优惠。
       if (state.starterHutStanding) refund.wood = refund.wood.minus(buildingPriceAt(meta, 0, discount).wood)

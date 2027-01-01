@@ -11,11 +11,13 @@ import { ACHIEVEMENTS } from '@/data/achievements'
 import { MODULE_MAP, isModuleEnabled } from '@/data/modules'
 import { HUNT_SIDEBAR_RESOURCES } from '@/modules/hunting/data'
 import { REALMS, ASCEND_REALM_INDEX, REINCARNATE_REALM_INDEX } from '@/data/realms'
+import { CULTIVATION_ITEMS } from '@/data/disciples'
+import { MARROW_PATH } from '@/data/discipleProgression'
 import { createInitialState, resetForAscension, resetForReincarnation } from './state'
 import * as E from './engine'
 import { atLeast } from './numbers'
 import { ZERO, money, moneyFinite, moneyIsPositive, moneyNonNegative, moneySum } from './decimal'
-import { fmtAmount, fmtCost } from './format'
+import { fmtAmount, fmtCost, fmtFixed } from './format'
 import { cloneRuntime } from './clone'
 import { createSaveRepository, exportSave, parseImport, saveVersionNotice } from './save'
 import { createGame, createRuntime } from './runtime'
@@ -37,6 +39,7 @@ export const derived = reactive(E.createDerived())
 
 /** 临时 UI 状态（不存档） */
 export const ui = reactive({
+  openWorldRoster: false,
   saveLoadError: '',
   saveRecoveryNotice: '',
   versionUpdate: '',
@@ -217,6 +220,7 @@ function applyOfflineProgress() {
       gains,
       disciples: result.disciples || 0,
       readyToBreak: result.readyToBreak || 0,
+      automation: result.automation || null,
     }
     if (gains.length) {
       state.stats.offlineGains = moneySum(gains.map(gain => gain.amount), state.stats.offlineGains)
@@ -361,7 +365,8 @@ export function toast(text, kind = 'info') {
 }
 
 function rebuildHint() {
-  if (!Object.keys(state.rebuild.buildings).length) return ''
+  if (!E.hasRebuildPlan(state.rebuild)) return ''
+  if (state.rebuild.active) return '。重建已自动启用，可在仙途商店暂停'
   return E.rebuildUnlocked(state)
     ? '。重建已暂停，可在仙途商店启用'
     : '。可在仙途商店修持《重建法契》解锁重建'
@@ -509,6 +514,16 @@ export const actions = {
       afterAction(`${result.applied} 名弟子服用${RESOURCE_MAP[resource].name} ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
       saveNow()
     } else toast(result.reason, 'bad')
+    return result
+  },
+  /** 自动选丹手动批量：需《循序渐进》，与预览共用分配计划。 */
+  feedDisciplesAuto(ids) {
+    if (!Array.isArray(ids) || !ids.length) return false
+    const result = E.feedDisciplesAuto(state, derived, ids)
+    if (result.applied) {
+      afterAction(`${result.applied} 名弟子自动服丹 ${result.quantity} 份，增加修为 ${fmtAmount(result.gain)}${result.retained > 0 ? `，留存药力 ${fmtAmount(result.retained)}` : ''}${result.limited ? '；可用物品不足，已停止' : ''}`, 'good')
+      saveNow()
+    } else toast(result.reason || '无法服丹', 'bad')
     return result
   },
   setDiscipleFocus(ids, value) {
@@ -660,14 +675,14 @@ export const actions = {
       }
     }
     if (ok) toast(`突破成功：${REALMS[state.realm].name}`, 'good')
-    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，仙缘减半，已重开${rebuildHint()}`, 'bad')
+    else if ((state.stats.breakthroughDeaths || 0) > deaths) toast(`身死道消，本次获得 ${fmtAmount(preview.deathKarma)} 点仙缘，已重开${rebuildHint()}`, 'bad')
     else toast('突破未成，请查看宗门纪事', 'bad')
     saveNow()
     return ok
   },
   /**
    * 转世重修：化神期起可做，清空的东西与飞升完全一样（资源 / 弟子 / 建筑 /
-   * 修真 / 技艺·法宝 / 境界），按本世累计灵机和境界等因素结算仙缘。
+   * 修真 / 技艺·法宝 / 境界），按当前在宗弟子数及仙缘加成结算仙缘。
    * 与飞升的分工见 docs/DESIGN.md「转世与飞升」。
    */
   reincarnate() {
@@ -851,6 +866,28 @@ export const actions = {
     saveNow()
     return true
   },
+  burnKarma() {
+    if (!(state.stats.ascensions >= 1) || !state.karma.gt(0)) return false
+    const amount = state.karma
+    const after = E.burnPreview(state, derived)
+    if (!window.confirm([
+      `将全部 ${fmtAmount(amount)} 仙缘转为燃缘？余额将归零，无法撤回。`,
+      `仙缘产出 ×${fmtFixed(derived.karmaMult, 4)} → ×${fmtFixed(after.karmaMult, 4)}`,
+      `有限仓储 ×${fmtFixed(derived.karmaStorageMult, 4)} → ×${fmtFixed(after.karmaStorageMult, 4)}`,
+      '燃缘不可消费。新获得的仙缘仍可用于修持。',
+    ].join('\n'))) return false
+    if (!state.karma.eq(amount) || !E.burnKarma(state)) return false
+    E.recompute(state, derived)
+    E.pushLog(state, `将 ${fmtAmount(amount)} 仙缘化为燃缘，累计 ${fmtAmount(state.burnedKarma)}。`, 'realm')
+    saveNow()
+    return true
+  },
+  setOmenBell(value) {
+    if (!E.perkLevel(state, 'omenBell')) return false
+    state.settings.omenBellEnabled = value === true
+    saveNow()
+    return true
+  },
   buyKarmaPerk(id) {
     if (!E.buyKarmaPerk(state, id)) return false
     E.recompute(state, derived)
@@ -858,7 +895,8 @@ export const actions = {
     return true
   },
   samsara(name, ...args) {
-    const allowed = { buyDaoPerk: E.buyDaoPerk, openDaoShop: E.openDaoShop, cultivateLoyalty: E.cultivateLoyalty,
+    const allowed = { changePupils:E.changePupils, makeWorldItem:E.makeWorldItem, useWorldItem:E.useWorldItem, buyDaoPerk: E.buyDaoPerk, openDaoShop: E.openDaoShop, cultivateLoyalty: E.cultivateLoyalty,
+      buyHeritageBook: E.buyHeritageBook, washMarrow: E.washMarrow,
       useCultivationItem: E.useCultivationItem, buildWorld: E.buildWorld, stationDisciple: E.stationDisciple,
       buildWorldFacility: E.buildWorldFacility, configureWorldFacility: E.configureWorldFacility,
       finalPreparation: E.finalPreparation, beginChallenge: E.beginChallenge, prepareChallenge: E.prepareChallenge, resolveChallenge: E.resolveChallenge }
@@ -876,8 +914,48 @@ export const actions = {
     saveNow()
     return result
   },
+  /** 永久传承典籍：只接受有效境界且只有在可购买时扣道果。 */
+  buyHeritageBook(realm) {
+    const info = E.bookPurchaseInfo(state, realm)
+    if (!info.unlocked || info.maxed || !money(state.dao).gte(info.cost)) return false
+    if (!E.buyHeritageBook(state, derived, realm)) return false
+    E.recompute(state, derived)
+    saveNow()
+    return true
+  },
+  /** 洗髓：以前端预览的 total 为报价，计划变化时不扣款并返回 'changed'。 */
+  washMarrow(ids, targetRoot, keep, quote) {
+    const result = E.washMarrow(state, derived, ids, targetRoot, keep, quote)
+    if (!result.applied) return result.changed ? 'changed' : 'invalid'
+    E.recompute(state, derived)
+    saveNow()
+    return result
+  },
+  saveRebuildSlot() {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 3 || !E.hasRebuildPlan(state.rebuild)) return false
+    if (state.rebuildSlot && !window.confirm('覆盖已保存的跨世重建方案？')) return false
+    state.rebuildSlot = { ...cloneRuntime(state.rebuild), active: false }
+    saveNow()
+    toast('已保存当前重建目标', 'good')
+    return true
+  },
+  loadRebuildSlot() {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 3 || !E.hasRebuildPlan(state.rebuildSlot)) return false
+    if (!window.confirm('用保存的方案替换当前重建目标并暂停重建？已完成的建设将保留。')) return false
+    state.rebuild = { ...cloneRuntime(state.rebuildSlot), active: false }
+    saveNow()
+    toast('已读取方案，重建已暂停')
+    return true
+  },
+  setRebuildOption(key, value) {
+    if (!E.rebuildUnlocked(state) || E.daoTreeDepth(state) < 6 || !Object.hasOwn(state.rebuildOptions, key)) return false
+    if (key === 'treasures' && !E.perkLevel(state, 'rebuildArts')) return false
+    state.rebuildOptions[key] = value === true
+    saveNow()
+    return true
+  },
   setRebuild(value) {
-    if (value === true && !E.rebuildUnlocked(state)) return false
+    if (value === true && (!E.rebuildUnlocked(state) || !E.hasRebuildPlan(state.rebuild))) return false
     state.rebuild.active = value === true
     saveNow()
     return true
@@ -915,7 +993,7 @@ export const actions = {
   },
   setSetting(key, value) {
     if (key === 'autoTalentJobs') {
-      if (!derived.autoTalentJobsUnlocked || typeof value !== 'boolean') return false
+      if (typeof value !== 'boolean' || (value && !derived.autoTalentJobsUnlocked)) return false
       state.settings.autoTalentJobs = value
       if (value) E.autoAssignTalentJobs(state)
       E.recompute(state, derived)
@@ -923,10 +1001,11 @@ export const actions = {
       return true
     }
     if (key === 'autoBreakthrough' || key === 'autoBreakthroughCap' || key === 'autoBreakthroughScope') {
-      // 自动突破（需《因材施教》）：纯开关与口径，在线 tick 在下一步自行拾取，不需立即重算经济。
-      if (!derived.autoDiscipleBreakthroughUnlocked) return false
+      // 人选和止步也供自动服丹/洗髓共用，可独立修改；只有“开启突破”需要《因材施教》。
+      // 已开启的开关跨世暂未解锁时仍须允许关闭，避免条件恢复后意外消费。
       if (key === 'autoBreakthrough') {
         if (typeof value !== 'boolean') return false
+        if (value && !derived.autoDiscipleBreakthroughUnlocked) return false
         state.settings.autoBreakthrough = value
       } else if (key === 'autoBreakthroughCap') {
         state.settings.autoBreakthroughCap = value === 'sect' ||
@@ -947,6 +1026,68 @@ export const actions = {
       } else {
         state.settings.sectBreakthroughReserve = value === true
       }
+      saveNow()
+      return true
+    }
+    if (key === 'disciplePolicy' || key === 'disciplePolicyFocus') {
+      const policies = E.DISCIPLE_POLICIES
+      if (key === 'disciplePolicyFocus') {
+        if (value !== 'inherit' && !policies.includes(value)) return false
+      } else if (!policies.includes(value)) return false
+      state.settings[key] = value
+      saveNow()
+      return true
+    }
+    if (key === 'autoDiscipleWash' || key === 'autoDiscipleWashTarget') {
+      if (key === 'autoDiscipleWash') {
+        if (typeof value !== 'boolean') return false
+        if (value && !(state.worlds?.marrow?.level > 0)) return false
+        state.settings.autoDiscipleWash = value
+      } else {
+        if (!MARROW_PATH.includes(value)) return false
+        state.settings.autoDiscipleWashTarget = value
+      }
+      saveNow()
+      return true
+    }
+    if (key === 'autoDisciplePill' || key === 'autoDisciplePillItem' || key === 'autoDiscipleGuard') {
+      if (key === 'autoDiscipleGuard') {
+        if (typeof value !== 'boolean') return false
+        if (value && !derived.autoDiscipleBreakthroughUnlocked) return false
+        state.settings.autoDiscipleGuard = value
+        saveNow()
+        return true
+      }
+      if (key === 'autoDisciplePillItem') {
+        if (value !== 'auto' && !CULTIVATION_ITEMS.some(item => item.id === value)) return false
+        if (value === 'auto' && E.daoLevel(state, 'gradualPills') <= 0) return false
+        state.settings.autoDisciplePillItem = value
+        saveNow()
+        return true
+      }
+      if (typeof value !== 'boolean') return false
+      if (value) {
+        if (!derived.discipleTrainingUnlocked || E.daoLevel(state, 'pillHall') <= 0) return false
+        if ((state.settings.autoDisciplePillItem || 'auto') === 'auto' && E.daoLevel(state, 'gradualPills') <= 0) return false
+      }
+      state.settings.autoDisciplePill = value
+      saveNow()
+      return true
+    }
+    if (key === 'discipleReserves') {
+      const next = {}
+      for (const [res, amount] of Object.entries(value || {})) {
+        if (!Object.hasOwn(RESOURCE_MAP, res)) continue
+        next[res] = moneyNonNegative(amount)
+      }
+      state.settings.discipleReserves = next
+      saveNow()
+      return true
+    }
+    if (key === 'finalPreparationReserveCount') {
+      const count = Number(value)
+      if (!Number.isFinite(count)) return false
+      state.settings.finalPreparationReserveCount = Math.max(0, Math.min(100000, Math.floor(count)))
       saveNow()
       return true
     }
@@ -1079,8 +1220,12 @@ export const actions = {
     saveNow()
     return true
   },
+  openWorldRoster() {
+    ui.openWorldRoster = true
+    state.ui.tab = 'disciples'
+  },
   setTab(tab) {
-    if (tab === 'memorial' && !(state.samsara.completions > 0)) return
+    if (tab === 'memorial' && !E.memorialUnlocked(state)) return
     if (tab === 'debug') {
       if (ui.debug) ui.debugPage = true
       return

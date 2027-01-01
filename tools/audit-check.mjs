@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { auditResource } from './audit-lib.mjs'
+import { observeParticleOutput } from './lib/particle-output.mjs'
 import { BUILDING_MAP } from '../src/data/buildings.js'
 import { JOB_MAP } from '../src/data/jobs.js'
 import { RESOURCE_MAP } from '../src/data/resources.js'
@@ -22,7 +23,9 @@ import { powerFixture } from './power-scenarios.mjs'
 assert.throws(() => pacingOptions(['--hours=NaN']), /范围/)
 assert.equal(pacingOptions(['--wall-seconds=7200']).wallSeconds, 7200)
 assert.throws(() => pacingOptions(['--wall-seconds=7201']), /范围/)
-assert.throws(() => pacingOptions(['--seed=0']), /范围/)
+assert.equal(pacingOptions(['--seed=0']).seed, 0)
+assert.throws(() => pacingOptions(['--seed=-1']), /范围/)
+assert.throws(() => pacingOptions(['--reincarnate-population=100']), /范围/)
 assert.throws(() => pacingOptions(['--aids=almost']), /范围/)
 assert.throws(() => pacingOptions(['--visits=daily']), /范围/)
 assert.throws(() => pacingOptions(['--unknown=1']), /未知/)
@@ -47,11 +50,14 @@ const rebirthClock = createAuditContext(), rebirthDerived = E.createDerived(), r
 E.recompute(rebirthState, rebirthDerived)
 assert.equal(reincarnatePacingState(rebirthState, rebirthDerived), null)
 rebirthState.realm = 6
+rebirthState.buildings.mansion = { count: 10, on: true }
+rebirthState.disciples.total = 100
 rebirthState.stats.lifeInsight = E.money(200000)
 rebirthState.resources.daoHeart = E.money(2)
 rebirthState.faithProgression.cultivation.realmDevotion = 1
 E.recompute(rebirthState, rebirthDerived)
 const expectedRebirthGain = E.reincarnationGain(rebirthState, rebirthDerived)
+assert.ok(expectedRebirthGain.eq(30))
 const startingRebirthKarma = E.money(rebirthState.karma), startingRebirthDao = E.money(rebirthState.dao)
 const startingRebirthCount = rebirthState.stats.reincarnations
 assert.ok(reincarnatePacingState(rebirthState, rebirthDerived).eq(expectedRebirthGain))
@@ -70,6 +76,21 @@ assert.equal(spacedPacing.decisionCount, 36)
 assert.equal(spacedPacing.activeSeconds, 301)
 assert.deepEqual(stageProjects(8), ['splitArray', 'polarizeArray', 'annihilationFurnace'].map(id => ({ id, count: 2 })))
 assert.deepEqual(stageProjects(8, false), [])
+// 同步消耗不留库存，断供、满仓截断和纯消耗都不能冒充投产。
+{
+  const outputs = [], forwarded = []
+  const observer = observeParticleOutput({ mutation: event => forwarded.push(event.id) }, id => outputs.push(id))
+  const settle = (id, modelGross, modelExpense, netClipped = '0') =>
+    observer.mutation({ id, before: '0', after: '0', detail: { modelGross, modelExpense, netClipped } })
+  settle('yangParticle', '0', '0')
+  settle('yinParticle', '1', '0', '1')
+  settle('qiParticle', '0', '1')
+  assert.deepEqual(outputs, [])
+  settle('yangParticle', '0.11424', '0.11424')
+  settle('yinParticle', '0.11424', '0.11424')
+  assert.deepEqual(outputs, ['yangParticle', 'yinParticle'])
+  assert.equal(forwarded.length, 5)
+}
 const tinyPacing = { hours: 10 / 3600, wallSeconds: 60 }
 const pacingRecorded = measurePacing(tinyPacing)
 const pacingUnrecorded = measurePacing({ ...tinyPacing, traceLimit: 0 })

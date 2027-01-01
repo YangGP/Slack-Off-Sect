@@ -46,6 +46,8 @@ export function migrateState(state, fresh, { preferMembers = false } = {}) {
   }
   // 缺标记必须进入旧年度线换算，不能被 fresh 的新版本默认值提前遮蔽。
   merged.disciples.cultivationVersion = state.disciples?.cultivationVersion ?? 0
+  // B 一次性入宗境界估算：同样读旧档原始标记；没写过的旧档为 undefined，不沿用 fresh 的已完成标记。
+  merged.disciples.growthMigration = state.disciples?.growthMigration
   // 采石工并入矿工，原有分配相加，人口总数保持不变。
   merged.disciples.jobs.miner = (merged.disciples.jobs.miner || 0) + (merged.disciples.jobs.stonecutter || 0)
   delete merged.disciples.jobs.stonecutter
@@ -274,6 +276,7 @@ const REFUND_ITERATION_CAP = 4096
 const RETIRED_LIVING_BUILDINGS = [
   { id: 'communalHall', name: '膳养堂', ratio: '1.32', cost: { wood: 180, cutStone: 60, herb: 100 } },
   { id: 'quietGarden', name: '清幽园林', ratio: '1.38', cost: { ironMortar: 6, plank: 8, immortalHerb: 10 } },
+  { id: 'meditationPool', name: '静心池', ratio: '1.3', cost: { spiritMortar: 6, herb: 500, immortalHerb: 10, arrayBase: 2 } },
 ]
 
 function retireLivingBuildings(state) {

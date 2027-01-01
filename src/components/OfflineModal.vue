@@ -24,7 +24,14 @@ import { fmt, fmtAmount, fmtTime } from '@/game/format'
         </div>
 
         <div v-if="ui.offlineReport.readyToBreak > 0" class="small" style="padding-top: 4px">
-          {{ ui.offlineReport.readyToBreak }} 名弟子修满待突破<template v-if="state.settings.autoBreakthrough">——离线不自动突破，可回游戏处理</template>。
+          {{ ui.offlineReport.readyToBreak }} 名弟子修满，可突破；自动突破遵循培养方针与材料保留。
+        </div>
+        <div v-if="ui.offlineReport.automation" class="small" style="padding-top: 4px">
+          离线自动培养：
+          <template v-if="ui.offlineReport.automation.washed">洗髓 {{ ui.offlineReport.automation.washed }} 人次 · </template>
+          <template v-if="ui.offlineReport.automation.fed">服丹 {{ ui.offlineReport.automation.fed }} 份 · </template>
+          突破成功 {{ ui.offlineReport.automation.success }} 次，失败 {{ ui.offlineReport.automation.failed }} 次
+          <template v-if="ui.offlineReport.automation.skipped">，{{ ui.offlineReport.automation.skipped }} 人次受预算、材料或目标限制跳过</template>。
         </div>
 
         <table class="grid" v-if="ui.offlineReport.gains.length" style="margin-top: 6px">
